@@ -22,7 +22,7 @@ class GaussianModel:
 
         self.rotation_activation = torch.nn.functional.normalize
 
-        def setup_optimizer():
+    def setup_optimizer(self):
             self.optimizer = torch.optim.Adam([
                 {'params': self.xyz, 'lr': 1e-2},
                 {'params': self.colors, 'lr': 1e-2},
@@ -51,11 +51,6 @@ class GaussianModel:
 
     def get_covariance(self, scaling_modifier=1.0):
         return self.covariance_activation(self.get_scaling(), scaling_modifier, self.rot)
-
-    def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
-        #summing the RGB colors as a single pixel for sanity check
-        return colors.mean(dim=0).unsqueeze(0)
-
 
     def get_xyz(self):
         return self.xyz
