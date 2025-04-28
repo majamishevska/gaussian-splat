@@ -5,22 +5,13 @@ import os
 
 def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     
-    # get image height and width
-    #H, W = image_size
     # get device from model tensors
     device = model.get_xyz().device
+
+    H, W = camera['height'], camera['width']
     # camera matrices
-
-    camera_info = camera[1]  # Get the entry with ID=1
-    camera_input = {
-        'intrinsics': build_intrinsics(camera_info, device),
-        'extrinsics': build_extrinsics(device)
-    }
-
-    H, W = camera_info['height'], camera_info['width']
-
-    K = camera_input['intrinsics']
-    T = camera_input['extrinsics']
+    K = camera['intrinsics']
+    T = camera['extrinsics']
 
     # initialize rgb image and alpha channel
     image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
@@ -102,14 +93,14 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
     return image
 
-def build_intrinsics(camera_info, device):
-    fx, cx, cy, k1 = camera_info['params']
-    K = torch.tensor([
-        [fx, 0, cx],
-        [0, fx, cy],
-        [0, 0, 1]
-    ], dtype=torch.float32, device=device)
-    return K
+# def build_intrinsics(camera_info, device):
+#     fx, cx, cy, k1 = camera_info['params']
+#     K = torch.tensor([
+#         [fx, 0, cx],
+#         [0, fx, cy],
+#         [0, 0, 1]
+#     ], dtype=torch.float32, device=device)
+#     return K
 
-def build_extrinsics(device):
-    return torch.eye(4, dtype=torch.float32,device=device)
+# def build_extrinsics(device):
+#     return torch.eye(4, dtype=torch.float32,device=device)

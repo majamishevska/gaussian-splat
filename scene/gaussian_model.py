@@ -5,7 +5,6 @@ from utils.general_utils import inverse_sigmoid, get_expon_lr_func, build_rotati
 from utils.graphics_utils import BasicPointCloud
 from utils.sh_utils import RGB2SH
 from plyfile import PlyData
-import torch
 
 class GaussianModel:
 
