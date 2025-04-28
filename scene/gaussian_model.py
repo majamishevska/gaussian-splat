@@ -12,6 +12,9 @@ class GaussianModel:
 #create_from_pcd then load_ply then replace_tensor_to_optimizer then 
 #prune_optimizer, prune_points, car_tensors to optimizer, densification_postfix,
 #densify_and_clone, densify_and_split, densify_and_prune, add_densification_stats
+    
+    '''Sets up covariance, optimizer, initializes the required properties with init 
+    ''' 
 
     def setup(self):
         def setup_covariance(scaling, rotation, scaling_modifier):
@@ -35,15 +38,26 @@ class GaussianModel:
             {'params': self.opacity, 'lr': 1e-3}
         ])
 
-    def __init__(self, points, colors, rot, opa):
-        device = points.device
-        self.xyz = torch.nn.Parameter(points.to(device), requires_grad=True)
-        self.colors = torch.nn.Parameter(colors.to(device), requires_grad=True)
-        self.rotation = torch.nn.Parameter(rot.to(device), requires_grad=True)
-        self.opacity = torch.nn.Parameter(opa.to(device), requires_grad=True)
-        self.scaling = torch.nn.Parameter(torch.zeros(points.shape[0], 3, device=device), requires_grad=True)
-
+    ''' Uses the point cloud to initialize trainable parameters. If unavailable, intializes from other params'''
+    def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None):
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.setup()
+        
+        if pcd is not None:
+            points_np = np.asarray(pcd.points)
+            min_bound = points_np.min(axis=0)
+            max_bound = points_np.max(axis=0)
+            scene_extent = np.linalg.norm(max_bound - min_bound)
+            spatial_lr_scale = 1.0 / scene_extent
+
+            self.create_from_pcd(pcd, cam_info=None, spatial_lr_scale=spatial_lr_scale)
+        else:
+            self.xyz = torch.nn.Parameter(points.to(device), requires_grad=True)
+            self.colors = torch.nn.Parameter(colors.to(device), requires_grad=True)
+            self.rotation = torch.nn.Parameter(rot.to(device), requires_grad=True)
+            self.opacity = torch.nn.Parameter(opa.to(device), requires_grad=True)
+            self.scaling = torch.nn.Parameter(torch.zeros(points.shape[0], 3, device=device), requires_grad=True)
+        
         self.setup_optimizer()
 
     def get_covariance(self, scaling_modifier=1.0):
@@ -61,6 +75,7 @@ class GaussianModel:
     def get_opacity(self):
         return torch.sigmoid(self.opacity)
 
+    ''' Creates the trainable parameters from the provided point cloud '''
     def create_from_pcd(self, pcd: BasicPointCloud, cam_info, spatial_lr_scale):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -89,7 +104,7 @@ class GaussianModel:
 
         self.max_radii2D = torch.zeros((N,), device=device)
 
-
+        return self.xyz, self.colors
 
 
 def load_ply(self, path):

@@ -7,6 +7,7 @@ from utils.loss_utils import l1_loss
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import torch
+from render import render
 
 def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
     weighted = colors * opacity
@@ -32,7 +33,8 @@ def main():
         optimizer = model.optimizer
         for i in range(num_steps):
             optimizer.zero_grad()
-            rendered = dummy_renderer(model.get_xyz(), model.get_scaling(), model.get_color(), model.get_opacity(), dummy_camera)
+            #rendered = dummy_renderer(model.get_xyz(), model.get_scaling(), model.get_color(), model.get_opacity(), dummy_camera)
+            rendered = render(camera=dummy_camera, model=model)
             loss = l1_loss(rendered, dummy_image)
             loss.backward()
             optimizer.step()
