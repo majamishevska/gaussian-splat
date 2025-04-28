@@ -7,18 +7,19 @@ def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
     return weighted.sum(dim=0).unsqueeze(0)
 
 def main():
-    #dummy point cloud (N=5)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    # Dummy point cloud (N=5)
     N = 5
-    points = torch.rand((N, 3))
-    colors = torch.rand((N, 3))
-    rot = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * N)  
-    opa = torch.full((N, 1), -2.2) 
+    points = torch.rand((N, 3), device=device)
+    colors = torch.rand((N, 3), device=device)
+    rot = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * N, device=device)
+    opa = torch.full((N, 1), -2.2, device=device)
 
     model = GaussianModel(points, colors, rot, opa)
 
-    #dummy dataset and gt 
     dummy_camera = None
-    target_opacity = torch.full((N, 1), 0.2)
+    target_opacity = torch.full((N, 1), 0.2, device=device)
     dummy_image = (colors * target_opacity).sum(dim=0).unsqueeze(0).detach()
 
     def training_step(model, num_steps=10):
@@ -29,7 +30,7 @@ def main():
             loss = l1_loss(rendered, dummy_image)
             loss.backward()
             optimizer.step()
-            print(f"Step {i} — Loss: {loss.item():.4f}")
+            print(f"Step {i} — Loss: {loss.item():.8f}")
 
     training_step(model)
 
