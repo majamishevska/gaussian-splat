@@ -15,8 +15,6 @@ from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
 
-
-
 def load_ground_truth_image(path, device):
     image = Image.open(path).convert('RGB')
     transform = transforms.Compose([
@@ -34,7 +32,7 @@ def training_step(model, gt_image, camera, num_steps=10):
     for i in range(num_steps):
         optimizer.zero_grad()
 
-        rendered = render(camera=camera[1], model=model)
+        rendered = render(camera=camera, model=model)
 
         loss = l1_loss(rendered, gt_image)
         loss.backward()
@@ -63,8 +61,6 @@ def main():
 
     model = GaussianModel(pointcloud, points, colors, rot, opa)
 
-    ################## WE NEED TO FIX ################
-
     target_name = "P1180141.JPG"
     matching_image = None
     for image_info in image_details.values():
@@ -90,22 +86,20 @@ def main():
     qvec = matching_image['qvec']
     tvec = matching_image['tvec']
     R = torch.tensor(qvec2rotmat(qvec), dtype=torch.float32, device=device)
-    t = torch.tensor(tvec, dtype=torch.float32, device=device)
+    T = torch.tensor(tvec, dtype=torch.float32, device=device)
     extrinsics = torch.eye(4, dtype=torch.float32, device=device)
     extrinsics[:3, :3] = R
-    extrinsics[:3, 3] = t
+    extrinsics[:3, 3] = T
 
     height = camera_info['height']
     width = camera_info['width']
 
-    camera = {1: {
+    camera = {
         'intrinsics': intrinsics,
         'extrinsics': extrinsics,
         'height': height,
         'width': width
-    }}
-    
-    ####################### FIX NEEDED ########################
+    }
 
     training_step(model, gt_image=ground_truth_image, camera=camera)
 

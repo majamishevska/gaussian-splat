@@ -4,12 +4,9 @@ import torchvision.utils as vutils
 import os
 
 def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
-    
-    # get device from model tensors
     device = model.get_xyz().device
 
     H, W = camera['height'], camera['width']
-    # camera matrices
     K = camera['intrinsics']
     T = camera['extrinsics']
 
@@ -17,12 +14,11 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
     alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
 
-
     # get parameters from the model
-    xyz = model.get_xyz()               # [N, 3]
-    colors = model.get_color()          # [N, 3]
-    opacities = model.get_opacity()     # [N]
-    sizes = model.get_scaling()         # [N, 3]
+    xyz = model.get_xyz()               
+    colors = model.get_color()          
+    opacities = model.get_opacity()     
+    sizes = model.get_scaling()        
 
     # loop through each gaussian point
     for i in range(xyz.shape[0]):
@@ -59,9 +55,9 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
             y0 = cy - radius
             y1 = cy + radius + 1
 
-
             alpha_patch = gaussian * opacities[i]
             color_patch = colors[i].view(3, 1, 1) * alpha_patch
+
             # how much we are outside the image
             patch_x0 = max(0, -x0)
             patch_y0 = max(0, -y0)
@@ -92,15 +88,3 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     print(f"saved image to {filename}")
 
     return image
-
-# def build_intrinsics(camera_info, device):
-#     fx, cx, cy, k1 = camera_info['params']
-#     K = torch.tensor([
-#         [fx, 0, cx],
-#         [0, fx, cy],
-#         [0, 0, 1]
-#     ], dtype=torch.float32, device=device)
-#     return K
-
-# def build_extrinsics(device):
-#     return torch.eye(4, dtype=torch.float32,device=device)
