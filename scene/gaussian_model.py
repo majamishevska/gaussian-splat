@@ -1,8 +1,17 @@
 import torch
+import numpy as np
 from utils.general_utils import build_scaling_rotation, strip_symmetric
 from utils.general_utils import inverse_sigmoid, get_expon_lr_func, build_rotation
+from utils.graphics_utils import BasicPointCloud
+from utils.sh_utils import RGB2SH
+from plyfile import PlyData
+import torch
 
 class GaussianModel:
+
+#create_from_pcd then load_ply then replace_tensor_to_optimizer then 
+#prune_optimizer, prune_points, car_tensors to optimizer, densification_postfix,
+#densify_and_clone, densify_and_split, densify_and_prune, add_densification_stats
 
     def setup(self):
         def setup_covariance(scaling, rotation, scaling_modifier):
@@ -30,7 +39,7 @@ class GaussianModel:
         device = points.device
         self.xyz = torch.nn.Parameter(points.to(device), requires_grad=True)
         self.colors = torch.nn.Parameter(colors.to(device), requires_grad=True)
-        self.rot = torch.nn.Parameter(rot.to(device), requires_grad=True)
+        self.rotation = torch.nn.Parameter(rot.to(device), requires_grad=True)
         self.opacity = torch.nn.Parameter(opa.to(device), requires_grad=True)
         self.scaling = torch.nn.Parameter(torch.zeros(points.shape[0], 3, device=device), requires_grad=True)
 
@@ -51,3 +60,66 @@ class GaussianModel:
 
     def get_opacity(self):
         return torch.sigmoid(self.opacity)
+
+    def create_from_pcd(self, pcd: BasicPointCloud, cam_info, spatial_lr_scale):
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+        points = torch.tensor(np.asarray(pcd.points)).float().to(device)
+        color = torch.tensor(np.asarray(pcd.colors)).float().to(device)
+        #fused_color = RGB2SH(fused_color)
+
+        N = points.shape[0]
+
+        color = color.unsqueeze(2)
+        features_rest = torch.zeros((N,3,15), device=device)
+
+        scales = torch.full((N,3), 0.01, device=device)
+        rots = torch.zeros((N,4), device=device)
+        rots[:,0] = 1.0
+
+        opacity = torch.full((N,1), -2.2, device=device)
+        #-2.2 is used because after sigmoid it gives 0.1
+
+        self.xyz = torch.nn.Parameter(points.requires_grad_(True))
+        self.colors = torch.nn.Parameter(color.requires_grad_(True))
+        self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
+        self.scaling = torch.nn.Parameter(scales.requires_grad_(True))
+        self.rotation = torch.nn.Parameter(rots.requires_grad_(True))
+        self.opacity = torch.nn.Parameter(opacity.requires_grad_(True))
+
+        self.max_radii2D = torch.zeros((N,), device=device)
+
+
+
+
+def load_ply(self, path):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    plydata = PlyData.read(path)
+    vertex = plydata['vertex'].data
+
+    xyz = torch.tensor(np.stack([vertex['x'], vertex['y'], vertex['z']], axis=-1), dtype=torch.float32, device=device)
+    
+    colors = torch.tensor(np.stack([vertex['f_dc_0'], vertex['f_dc_1'], vertex['f_dc_2']], axis=-1), dtype=torch.float32, device=device)
+    colors = colors.unsqueeze(2) 
+
+    scales = torch.tensor(np.stack([vertex['scale_0'], vertex['scale_1'], vertex['scale_2']], axis=-1), dtype=torch.float32, device=device)
+
+    rots = torch.tensor(np.stack([vertex['rot_0'], vertex['rot_1'], vertex['rot_2'], vertex['rot_3']], axis=-1), dtype=torch.float32, device=device)
+
+    opacity = torch.tensor(vertex['opacity'], dtype=torch.float32, device=device).unsqueeze(1)
+
+    N = xyz.shape[0]
+    features_rest = torch.zeros((N, 3, 15), device=device)  # assuming rest of SH features are 0
+
+    self.xyz = torch.nn.Parameter(xyz.requires_grad_(True))
+    self.colors = torch.nn.Parameter(colors.requires_grad_(True))
+    self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
+    self.scaling = torch.nn.Parameter(scales.requires_grad_(True))
+    self.rotation = torch.nn.Parameter(rots.requires_grad_(True))
+    self.opacity = torch.nn.Parameter(opacity.requires_grad_(True))
+
+    self.max_radii2D = torch.zeros((N,), device=device)
+
+    print(f"Loaded {N} points from {path}")
+

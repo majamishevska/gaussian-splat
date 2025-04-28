@@ -1,5 +1,11 @@
+import os
+
+import numpy as np
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 from scene.gaussian_model import GaussianModel
 from utils.loss_utils import l1_loss
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
 import torch
 
 def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
@@ -9,8 +15,8 @@ def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
 def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # Dummy point cloud (N=5)
-    N = 5
+    #Dummy point cloud 
+    N = 50
     points = torch.rand((N, 3), device=device)
     colors = torch.rand((N, 3), device=device)
     rot = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * N, device=device)
@@ -30,9 +36,27 @@ def main():
             loss = l1_loss(rendered, dummy_image)
             loss.backward()
             optimizer.step()
+
+            if i % 5 == 0:  
+                visualize_point_cloud(model.get_xyz(), model.get_color(), title=f"Step {i}")
+
             print(f"Step {i} — Loss: {loss.item():.8f}")
 
     training_step(model)
+
+def visualize_point_cloud(xyz, colors, title="Point Cloud Visualization"):
+    xyz = xyz.detach().cpu().numpy()
+    colors = colors.detach().cpu().numpy()
+    colors = np.clip(colors, 0.0, 1.0)
+
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='3d')
+    ax.scatter(xyz[:, 0], xyz[:, 1], xyz[:, 2], c=colors, s=50)
+    ax.set_title(title)
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    plt.show()
 
 if __name__ == "__main__":
     main()
