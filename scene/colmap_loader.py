@@ -1,21 +1,236 @@
-from collections import namedtuple
-import numpy as np
+import os
 import struct
+import numpy as np
+from utils.graphics_utils import BasicPointCloud
 
-Camera = namedtuple("Camera", ["id", "model", "width", "height", "params"])
-Image = namedtuple("Image", ["id", "qvec", "tvec", "camera_id", "name", "xys", "point3D_ids"])
+'''colmap_loader reads COLMAP image data, loads and parses it into numpy arrays, and builds a BasicPointCloud of positions, colors for the images'''
 
+# Qvec functions taken directly from GRAPHDECO
+# COLMAP internally uses quaternions for camera rotations
 def qvec2rotmat(qvec):
-    ...
+    """Convert quaternion to rotation matrix."""
+    return np.array([
+        [1 - 2 * qvec[2]**2 - 2 * qvec[3]**2,
+         2 * qvec[1] * qvec[2] - 2 * qvec[0] * qvec[3],
+         2 * qvec[3] * qvec[1] + 2 * qvec[0] * qvec[2]],
+        [2 * qvec[1] * qvec[2] + 2 * qvec[0] * qvec[3],
+         1 - 2 * qvec[1]**2 - 2 * qvec[3]**2,
+         2 * qvec[2] * qvec[3] - 2 * qvec[0] * qvec[1]],
+        [2 * qvec[3] * qvec[1] - 2 * qvec[0] * qvec[2],
+         2 * qvec[2] * qvec[3] + 2 * qvec[0] * qvec[1],
+         1 - 2 * qvec[1]**2 - 2 * qvec[2]**2]
+    ])
 
-def read_intrinsics_binary(path):
-    ...
+def rotmat2qvec(R):
+    """Convert rotation matrix to quaternion."""
+    Rxx, Ryx, Rzx, Rxy, Ryy, Rzy, Rxz, Ryz, Rzz = R.flat
+    K = np.array([
+        [Rxx - Ryy - Rzz, 0, 0, 0],
+        [Ryx + Rxy, Ryy - Rxx - Rzz, 0, 0],
+        [Rzx + Rxz, Rzy + Ryz, Rzz - Rxx - Ryy, 0],
+        [Ryz - Rzy, Rzx - Rxz, Rxy - Ryx, Rxx + Ryy + Rzz]
+    ]) / 3.0
+    eigvals, eigvecs = np.linalg.eigh(K)
+    qvec = eigvecs[[3, 0, 1, 2], np.argmax(eigvals)]
+    if qvec[0] < 0:
+        qvec *= -1
+    return qvec
+
+#Read binary COLMAP
+
+def read_cameras_binary(path):
+    '''Opens cameras.bin to read all camera intrinsics: focal lengths, image size, distortion parameters'''
+    cameras = {}
+    with open(path, "rb") as f:
+        num_cameras, = struct.unpack("<Q", f.read(8))
+        for _ in range(num_cameras):
+            #for each camera, get camera_id and model_id
+            camera_id, model_id = struct.unpack("<ii", f.read(8))
+            #for each camera, get width and height
+            width, height = struct.unpack("<ii", f.read(8))
+            num_params = 3 if model_id in [0, 1, 2] else 4  #simple pinhole models
+            #for each camera, get params
+            params = struct.unpack("<" + "d" * num_params, f.read(8 * num_params))
+            #store camera intrinsics in dictionary by camera_id
+            cameras[camera_id] = {
+                "model": model_id,
+                "width": width,
+                "height": height,
+                "params": params,
+            }
     return cameras
 
-def read_extrinsics_binary(path):
-    ...
+def read_images_binary(path):
+    '''Opens images.bin to read all camera extrinsics: orientation and position, and 2D feature matches'''
+    images = {}
+    with open(path, "rb") as f:
+        num_images, = struct.unpack("<Q", f.read(8))
+        for _ in range(num_images):
+            #for each image, get id
+            image_id, = struct.unpack("<i", f.read(4))
+            #for each image, get qvec: orientation (quaternion) and tvec: position (3D translation vector)
+            qvec = struct.unpack("<dddd", f.read(32))
+            tvec = struct.unpack("<ddd", f.read(24))
+            camera_id, = struct.unpack("<i", f.read(4))
+            name = b""
+            while True:
+                char = f.read(1)
+                if char == b"\x00":
+                    break
+                name += char
+            name = name.decode("utf-8")
+            #read how many 2d points were matched
+            num_points2D, = struct.unpack("<Q", f.read(8))
+            points2D = []
+            for _ in range(num_points2D):
+                x, y, point3D_id = struct.unpack("<ddq", f.read(24))
+                points2D.append((x, y, point3D_id))
+            #store camera extrinsics in dictionary by image_id
+            images[image_id] = {
+                "qvec": np.array(qvec),
+                "tvec": np.array(tvec),
+                "camera_id": camera_id,
+                "name": name,
+                "points2D": points2D,
+            }
     return images
 
 def read_points3D_binary(path):
-    ...
-    return xyzs, rgbs, errors
+    '''Opens points3D.bin to read all 3D points in world coordinates'''
+    points3D = {}
+    with open(path, "rb") as f:
+        num_points, = struct.unpack("<Q", f.read(8))
+        for _ in range(num_points):
+            point3D_id, = struct.unpack("<Q", f.read(8))
+            #for each point, get xyz coords
+            xyz = struct.unpack("<ddd", f.read(24))
+            #for each point, get rgb values
+            rgb = struct.unpack("<BBB", f.read(3))
+            track_length, = struct.unpack("<Q", f.read(8))
+            #skip track elements
+            f.read(track_length * (8 + 4))  
+
+            #store 3d points in dictionary by points3D_id
+            points3D[point3D_id] = {
+                "xyz": np.array(xyz, dtype=np.float32),
+                "rgb": np.array(rgb, dtype=np.uint8)
+            }
+    return points3D
+
+#load COLMAP data
+#dataset path is dataset
+def load_colmap_data(dataset_path):
+    if os.path.exists(os.path.join(dataset_path, "cameras.bin")):
+        cameras_file = os.path.join(dataset_path, "cameras.bin")
+        images_file = os.path.join(dataset_path, "images.bin")
+        points3D_file = os.path.join(dataset_path, "points3D.bin")
+
+        cameras = read_cameras_binary(cameras_file)
+        images = read_images_binary(images_file)
+        points3D = read_points3D_binary(points3D_file)
+    else:
+        cameras_file = os.path.join(dataset_path, "cameras.txt")
+        images_file = os.path.join(dataset_path, "images.txt")
+        points3D_file = os.path.join(dataset_path, "points3D.txt")
+
+        cameras = read_cameras_text(cameras_file)
+        images = read_images_text(images_file)
+        points3D = read_points3D_text(points3D_file)
+
+    return cameras, images, points3D
+
+
+#initialize pointcloud with xyz coordinates and rgb 
+def load_pointcloud_from_colmap(dataset_path):
+    cameras, images, points3D = load_colmap_data(dataset_path)
+
+    points = []
+    colors = []
+    for p in points3D.values():
+        points.append(p["xyz"])
+        colors.append(p["rgb"])
+
+    #normalize colors
+    points = np.array(points, dtype=np.float32)
+    colors = np.array(colors, dtype=np.uint8) / 255.0  # Normalize to [0, 1]
+    normals = None
+    return BasicPointCloud(points, colors, normals), cameras
+
+def read_cameras_text(path):
+    cameras = {}
+    with open(path, "r") as f:
+        lines = f.readlines()
+    for line in lines:
+        if line.startswith("#") or len(line.strip()) == 0:
+            continue
+        elems = line.strip().split()
+        camera_id = int(elems[0])
+        model = elems[1]
+        width = int(elems[2])
+        height = int(elems[3])
+        params = list(map(float, elems[4:]))
+        cameras[camera_id] = {
+            "model": model,
+            "width": width,
+            "height": height,
+            "params": params,
+        }
+    return cameras
+
+def read_images_text(path):
+    images = {}
+    with open(path, "r") as f:
+        lines = f.readlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        if line.startswith("#") or len(line.strip()) == 0:
+            idx += 1
+            continue
+        elems = line.strip().split()
+        image_id = int(elems[0])
+        qvec = np.array(list(map(float, elems[1:5])))
+        tvec = np.array(list(map(float, elems[5:8])))
+        camera_id = int(elems[8])
+        name = elems[9]
+        idx += 1
+        points2D = []
+        if idx < len(lines):
+            points_line = lines[idx]
+            if not points_line.startswith("#") and len(points_line.strip()) > 0:
+                points_elems = points_line.strip().split()
+                for i in range(0, len(points_elems), 3):
+                    x = float(points_elems[i])
+                    y = float(points_elems[i+1])
+                    point3D_id = int(points_elems[i+2])
+                    points2D.append((x, y, point3D_id))
+        images[image_id] = {
+            "qvec": qvec,
+            "tvec": tvec,
+            "camera_id": camera_id,
+            "name": name,
+            "points2D": points2D,
+        }
+        idx += 1
+    return images
+
+def read_points3D_text(path):
+    points3D = {}
+    with open(path, "r") as f:
+        lines = f.readlines()
+    for line in lines:
+        if line.startswith("#") or len(line.strip()) == 0:
+            continue
+        elems = line.strip().split()
+        point3D_id = int(elems[0])
+        xyz = np.array(list(map(float, elems[1:4])), dtype=np.float32)
+        rgb = np.array(list(map(int, elems[4:7])), dtype=np.uint8)
+        points3D[point3D_id] = {
+            "xyz": xyz,
+            "rgb": rgb,
+        }
+    return points3D
+
+
+#dataset_path = "dataset/south-building"
+#pointcloud = load_pointcloud_from_dataset(dataset_path)

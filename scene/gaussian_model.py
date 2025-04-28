@@ -76,7 +76,7 @@ class GaussianModel:
         return torch.sigmoid(self.opacity)
 
     ''' Creates the trainable parameters from the provided point cloud '''
-    def create_from_pcd(self, pcd: BasicPointCloud, cam_info, spatial_lr_scale):
+    def create_from_pcd(self, pcd: BasicPointCloud, cam_info=None, spatial_lr_scale=None):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         points = torch.tensor(np.asarray(pcd.points)).float().to(device)
@@ -106,7 +106,7 @@ class GaussianModel:
 
         return self.xyz, self.colors
 
-
+''' Helper function to load the model'''
 def load_ply(self, path):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

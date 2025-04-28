@@ -7,6 +7,7 @@ from utils.loss_utils import l1_loss
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import torch
+from scene.colmap_loader import load_pointcloud_from_colmap
 from render import render
 
 def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
@@ -22,10 +23,13 @@ def main():
     colors = torch.rand((N, 3), device=device)
     rot = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * N, device=device)
     opa = torch.full((N, 1), -2.2, device=device)
+    dataset_path = "dataset/south-building/sparse"
+    camera = None
+    pointcloud, camera = load_pointcloud_from_colmap(dataset_path)
+    print(f"camera: {camera}")
 
-    model = GaussianModel(points, colors, rot, opa)
+    model = GaussianModel(pointcloud, points, colors, rot, opa)
 
-    dummy_camera = None
     target_opacity = torch.full((N, 1), 0.2, device=device)
     dummy_image = (colors * target_opacity).sum(dim=0).unsqueeze(0).detach()
 
@@ -34,7 +38,7 @@ def main():
         for i in range(num_steps):
             optimizer.zero_grad()
             #rendered = dummy_renderer(model.get_xyz(), model.get_scaling(), model.get_color(), model.get_opacity(), dummy_camera)
-            rendered = render(camera=dummy_camera, model=model)
+            rendered = render(camera=camera, model=model)
             loss = l1_loss(rendered, dummy_image)
             loss.backward()
             optimizer.step()

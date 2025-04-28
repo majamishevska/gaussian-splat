@@ -3,9 +3,10 @@ import torch.nn.functional as F
 import torchvision.utils as vutils
 import os
 
-def render(camera, model, image_size, background=torch.tensor([0, 0, 0]), frame_id=0):
+def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     # get image height and width
-    H, W = image_size
+    #H, W = image_size
+    H, W = (512,512)
 
     # get device from model tensors
     device = model.get_xyz().device
