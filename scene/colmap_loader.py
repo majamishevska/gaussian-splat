@@ -154,7 +154,7 @@ def load_pointcloud_from_colmap(dataset_path):
     points = np.array(points, dtype=np.float32)
     colors = np.array(colors, dtype=np.uint8) / 255.0  # Normalize to [0, 1]
     normals = None
-    return BasicPointCloud(points, colors, normals), cameras
+    return BasicPointCloud(points, colors, normals), cameras, images
 
 def read_cameras_text(path):
     cameras = {}
