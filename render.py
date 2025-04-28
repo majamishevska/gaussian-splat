@@ -18,64 +18,92 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     xyz = model.get_xyz()               
     colors = model.get_color()          
     opacities = model.get_opacity()     
-    sizes = model.get_scaling()        
+    sizes = model.get_scaling()      
 
-    # loop through each gaussian point
-    for i in range(xyz.shape[0]):
-        pos_world = xyz[i]
-        pos_cam = (T @ torch.cat([pos_world, torch.tensor([1.], device=device)]))[:3]
+    #**************************************************
+    ones = torch.ones((xyz.shape[0], 1), device=device)
+    xyz_hom = torch.cat([xyz, ones], dim=1) 
+    xyz_cam = (T @ xyz_hom.t()).t()[:, :3]   
 
-        if pos_cam[2] <= 0:
+    # points in front of camera
+    in_front = xyz_cam[:, 2] > 0
+    xyz_cam = xyz_cam[in_front]
+    colors = colors[in_front]
+    opacities = opacities[in_front]
+    sizes = sizes[in_front]
+
+    # project to screen
+    proj = (K @ xyz_cam.t()).t()
+    proj = proj[:, :2] / proj[:, 2:]
+
+    # points inside screen
+    in_screen = (proj[:, 0] >= 0) & (proj[:, 0] < W) & (proj[:, 1] >= 0) & (proj[:, 1] < H)
+
+    xyz_cam = xyz_cam[in_screen]
+    colors = colors[in_screen]
+    opacities = opacities[in_screen]
+    sizes = sizes[in_screen]
+    proj = proj[in_screen]
+    #**************************************************
+
+    # loop through each (pre-checked) gaussian point
+    for i in range(xyz_cam.shape[0]):
+        print(f"Going through: {i}")
+
+        pos_cam = xyz_cam[i]
+        u = int(proj[i, 0])
+        v = int(proj[i, 1])
+
+        size = sizes[i].mean().item()
+
+        if size < 0.001:
             continue
 
-        proj = (K @ pos_cam).detach()
-        u = int(proj[0] / proj[2])
-        v = int(proj[1] / proj[2])
+        sigma = size * pos_cam[2] * 2.0  # depth-aware scaling
+        radius = max(1, int(2.0 * sigma))
+        radius = max(1, min(radius, 30))
 
-        if 0 <= u < W and 0 <= v < H:
-            size = sizes[i].mean().item()
-            radius = max(1, int(size * 10))
-            patch_size = radius * 2 + 1
+        patch_size = radius * 2 + 1
 
-            y, x = torch.meshgrid(torch.arange(patch_size), torch.arange(patch_size), indexing='ij')
-            y = y - radius
-            x = x - radius
+        y, x = torch.meshgrid(torch.arange(patch_size, device=device), torch.arange(patch_size, device=device), indexing='ij')
+        y = y - radius
+        x = x - radius
 
-            dist2 = (x**2 + y**2).float()
-            sigma = size * 5
-            gaussian = torch.exp(-dist2 / (2 * sigma**2))
-            gaussian = gaussian / gaussian.max()
+        dist2 = (x**2 + y**2).float()
+        gaussian = torch.exp(-dist2 / (2 * sigma**2))
+        gaussian = gaussian / gaussian.max()
 
-            # center in image coordinates
-            cx, cy = u, v
+        # center in image coordinates
+        cx, cy = u, v
 
-            # patch range
-            x0 = cx - radius
-            x1 = cx + radius + 1
-            y0 = cy - radius
-            y1 = cy + radius + 1
+        x0 = cx - radius
+        x1 = cx + radius + 1
+        y0 = cy - radius
+        y1 = cy + radius + 1
 
-            alpha_patch = gaussian * opacities[i]
-            color_patch = colors[i].view(3, 1, 1) * alpha_patch
+        alpha_patch = gaussian * opacities[i]
+        color_patch = colors[i].view(3, 1, 1) * alpha_patch
 
-            # how much we are outside the image
-            patch_x0 = max(0, -x0)
-            patch_y0 = max(0, -y0)
-            patch_x1 = patch_x0 + min(x1, W) - max(x0, 0)
-            patch_y1 = patch_y0 + min(y1, H) - max(y0, 0)
+        # handle out-of-bounds patches
+        patch_x0 = max(0, -x0)
+        patch_y0 = max(0, -y0)
+        patch_x1 = patch_x0 + min(x1, W) - max(x0, 0)
+        patch_y1 = patch_y0 + min(y1, H) - max(y0, 0)
 
-            # clamp image region
-            x0 = max(0, x0)
-            y0 = max(0, y0)
-            x1 = min(W, x1)
-            y1 = min(H, y1)
+        x0 = max(0, x0)
+        y0 = max(0, y0)
+        x1 = min(W, x1)
+        y1 = min(H, y1)
 
-            # crop patches
-            alpha_patch_cropped = alpha_patch[patch_y0:patch_y1, patch_x0:patch_x1]
-            color_patch_cropped = color_patch[:, patch_y0:patch_y1, patch_x0:patch_x1]
+        alpha_patch_cropped = alpha_patch[patch_y0:patch_y1, patch_x0:patch_x1]
+        color_patch_cropped = color_patch[:, patch_y0:patch_y1, patch_x0:patch_x1]
 
-            image[:, y0:y1, x0:x1] = image[:, y0:y1, x0:x1] * (1 - alpha_patch_cropped) + color_patch_cropped
-            alpha[:, y0:y1, x0:x1] = alpha[:, y0:y1, x0:x1] + alpha_patch_cropped
+        # safer code to avoid gradient computation error in backward pass
+        image_patch = image[:, y0:y1, x0:x1].clone()
+        image[:, y0:y1, x0:x1] = image_patch * (1 - alpha_patch_cropped) + color_patch_cropped
+
+        alpha_patch_full = alpha[:, y0:y1, x0:x1].clone()
+        alpha[:, y0:y1, x0:x1] = alpha_patch_full + alpha_patch_cropped
 
     image = image + background.to(device).view(3, 1, 1) * (1 - alpha.clamp(0, 1))
     image = image.clamp(0, 1)

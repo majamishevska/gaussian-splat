@@ -27,14 +27,17 @@ def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
     weighted = colors * opacity
     return weighted.sum(dim=0).unsqueeze(0)
 
-def training_step(model, gt_image, camera, num_steps=10):
+# changed num_steps=10 -> 2
+def training_step(model, gt_image, camera, num_steps=2):
     optimizer = model.optimizer
     for i in range(num_steps):
+        print(f"Step number: {i}")
         optimizer.zero_grad()
 
         rendered = render(camera=camera, model=model)
 
         loss = l1_loss(rendered, gt_image)
+
         loss.backward()
         optimizer.step()
 
@@ -44,9 +47,13 @@ def training_step(model, gt_image, camera, num_steps=10):
         print(f"Step {i} — Loss: {loss.item():.8f}")
 
 def main():
+    torch.autograd.set_detect_anomaly(True)  
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ground_truth_path = "dataset/south-building/images/P1180141.JPG"
     ground_truth_image = load_ground_truth_image(ground_truth_path, device)
+
+    dataset_path = "dataset/south-building/sparse"
+    images_folder = "dataset/south-building/images"
 
     #Dummy point cloud 
     N = 50
@@ -56,52 +63,50 @@ def main():
     opa = torch.full((N, 1), -2.2, device=device)
     dataset_path = "dataset/south-building/sparse"
     camera = None
-    pointcloud, camera, image_details = load_pointcloud_from_colmap(dataset_path)
-    print(f"camera: {camera}")
+
+    pointcloud, cameras, image_details = load_pointcloud_from_colmap(dataset_path)
+    print(f"cameras: {cameras}")
 
     model = GaussianModel(pointcloud, points, colors, rot, opa)
 
-    target_name = "P1180141.JPG"
-    matching_image = None
-    for image_info in image_details.values():
-        if image_info['name'] == target_name:
-            matching_image = image_info
-            break
+    for image_id, image_info in image_details.items():
+        image_name = image_info['name']
+        ground_truth_path = os.path.join(images_folder, image_name)
 
-    if matching_image is None:
-        raise ValueError(f"Ground truth image {target_name} not found in COLMAP images!")
+        ground_truth_image = load_ground_truth_image(ground_truth_path, device)
 
-    camera_id = matching_image['camera_id']
-    camera_info = camera[camera_id]
+        camera_id = image_info['camera_id']
+        camera_info = cameras[camera_id]
 
-    # intrinsics
-    fx, cx, cy, _ = camera_info['params']
-    intrinsics = torch.tensor([
-        [fx, 0, cx],
-        [0, fx, cy],
-        [0, 0, 1]
-    ], dtype=torch.float32, device=device)
+        # intrinsics
+        fx, cx, cy, _ = camera_info['params']
+        intrinsics = torch.tensor([
+            [fx, 0, cx],
+            [0, fx, cy],
+            [0, 0, 1]
+        ], dtype=torch.float32, device=device)
 
-    # extrinsics
-    qvec = matching_image['qvec']
-    tvec = matching_image['tvec']
-    R = torch.tensor(qvec2rotmat(qvec), dtype=torch.float32, device=device)
-    T = torch.tensor(tvec, dtype=torch.float32, device=device)
-    extrinsics = torch.eye(4, dtype=torch.float32, device=device)
-    extrinsics[:3, :3] = R
-    extrinsics[:3, 3] = T
+        # extrinsics
+        qvec = image_info['qvec']
+        tvec = image_info['tvec']
+        R = torch.tensor(qvec2rotmat(qvec), dtype=torch.float32, device=device)
+        T = torch.tensor(tvec, dtype=torch.float32, device=device)
+        extrinsics = torch.eye(4, dtype=torch.float32, device=device)
+        extrinsics[:3, :3] = R
+        extrinsics[:3, 3] = T
 
-    height = camera_info['height']
-    width = camera_info['width']
+        height = camera_info['height']
+        width = camera_info['width']
 
-    camera = {
-        'intrinsics': intrinsics,
-        'extrinsics': extrinsics,
-        'height': height,
-        'width': width
-    }
+        camera = {
+            'intrinsics': intrinsics,
+            'extrinsics': extrinsics,
+            'height': height,
+            'width': width
+        }
 
-    training_step(model, gt_image=ground_truth_image, camera=camera)
+        print(f"Training on image: {image_name}")
+        training_step(model, gt_image=ground_truth_image, camera=camera)
 
 def visualize_point_cloud(xyz, colors, title="Point Cloud Visualization"):
     xyz = xyz.detach().cpu().numpy()
