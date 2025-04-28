@@ -61,6 +61,8 @@ def main():
 
     model = GaussianModel(pointcloud, points, colors, rot, opa)
 
+    ################## WE NEED TO FIX ################
+
     target_name = "P1180141.JPG"
     matching_image = None
     for image_info in image_details.values():
@@ -95,6 +97,8 @@ def main():
         'intrinsics': intrinsics,
         'extrinsics': extrinsics,
     }}
+    
+    ####################### FIX NEEDED ########################
 
     training_step(model, gt_image=ground_truth_image, camera=camera)
 
