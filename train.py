@@ -24,16 +24,35 @@ def load_ground_truth_image(path, device):
 
 # changed num_steps=10 -> 2
 def training_step(model, gt_image, camera, num_steps=10):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = model.to(device)
+    gt_image = gt_image.to(device)
+    #camera = {k: v.to(device) for k, v in camera.items()} 
+    print("Current device:", next(model.parameters()).device)
+
     optimizer = model.optimizer
     for i in range(num_steps):
+        
+        if i % 5 == 0:
+            model.prune_points(threshold=0.01)
+
         print(f"Step number: {i}")
         optimizer.zero_grad()
 
         rendered = render(camera=camera, model=model)
+        print(f"does render require grad: {rendered.requires_grad}")
+        print(f"render dtype: {rendered.dtype} gt dtype: {gt_image.dtype}")
 
+        print("Rendered image shape:", rendered.shape)
+
+        print("Calculating loss")
         loss = l1_loss(rendered, gt_image)
+        print(f"Loss value: {loss.item():.8f}")
 
+        print("Backpropagating")
         loss.backward()
+
+        print("Optimizer stepping")
         optimizer.step()
 
         #Print gradient stats
