@@ -32,7 +32,7 @@ def training_step(model, gt_image, camera, device, num_steps=10):
     for i in range(num_steps):
         
         if i % 5 == 0:
-            model.prune_points(threshold=0.01)
+            model.prune_points(threshold=0.5)
 
         print(f"Step number: {i}")
         optimizer.zero_grad()
