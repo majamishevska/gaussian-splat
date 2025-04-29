@@ -36,9 +36,18 @@ def training_step(model, gt_image, camera, num_steps=10):
         loss.backward()
         optimizer.step()
 
+        #Print gradient stats
+        for name, param in model.named_parameters():
+            if param.grad is not None:
+                grad_norm = param.grad.norm().item()
+                print(f"Gradient norm for {name}: {grad_norm:.6f}")
+            else:
+                print(f"No gradient for {name}")
+
         if i % 5 == 0:  
             visualize_point_cloud(model.get_xyz(), model.get_color(), title=f"Step {i}")
 
+        #Print loss stats
         print(f"Step {i} — Loss: {loss.item():.8f}")
 
 def main():
