@@ -15,105 +15,125 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
 
     # get parameters from the model
-    xyz = model.get_xyz()               
-    colors = model.get_color()          
-    opacities = model.get_opacity()     
-    sizes = model.get_scaling()      
+    xyz = model.get_xyz()                # (N, 3)
+    colors = model.get_color()            # (N, 3, 1)
+    opacities = model.get_opacity()       # (N, 1)
+    sizes = model.get_scaling()           # (N, 3)
 
-    #**************************************************
+    # 1. Transform to camera coordinates
     ones = torch.ones((xyz.shape[0], 1), device=device)
-    xyz_hom = torch.cat([xyz, ones], dim=1) 
-    xyz_cam = (T @ xyz_hom.t()).t()[:, :3]   
+    xyz_hom = torch.cat([xyz, ones], dim=1)
+    xyz_cam = (T @ xyz_hom.t()).t()[:, :3]
 
-    # points in front of camera
+    # Keep points in front
     in_front = xyz_cam[:, 2] > 0
     xyz_cam = xyz_cam[in_front]
     colors = colors[in_front]
     opacities = opacities[in_front]
     sizes = sizes[in_front]
 
-    # project to screen
+    # 2. Project to screen
     proj = (K @ xyz_cam.t()).t()
     proj = proj[:, :2] / proj[:, 2:]
 
-    # points inside screen
+    # Keep points inside screen
     in_screen = (proj[:, 0] >= 0) & (proj[:, 0] < W) & (proj[:, 1] >= 0) & (proj[:, 1] < H)
-
+    proj = proj[in_screen]
     xyz_cam = xyz_cam[in_screen]
     colors = colors[in_screen]
     opacities = opacities[in_screen]
     sizes = sizes[in_screen]
-    proj = proj[in_screen]
-    #**************************************************
 
-    # loop through each (pre-checked) gaussian point
-    for i in range(xyz_cam.shape[0]):
-        if i%1000 == 0:
-            print(f"Going through: {i}")
+    N = xyz_cam.shape[0]
 
-        pos_cam = xyz_cam[i]
-        u = int(proj[i, 0])
-        v = int(proj[i, 1])
+    if N == 0:
+        print("No points inside screen. Skipping rendering.")
+        return image
 
-        size = sizes[i].mean().item()
+    # 3. Prepare 2D patches
+    patch_radius = 15  # half of patch size
+    patch_size = patch_radius * 2 + 1
 
-        if size < 0.001:
-            continue
+    # Create a coordinate grid for patch
+    y_grid, x_grid = torch.meshgrid(
+        torch.arange(-patch_radius, patch_radius + 1, device=device),
+        torch.arange(-patch_radius, patch_radius + 1, device=device),
+        indexing='ij'
+    )
+    dist2 = (x_grid**2 + y_grid**2).float()  # (patch_size, patch_size)
 
-        sigma = size * pos_cam[2] * 2.0  # depth-aware scaling
-        radius = max(1, int(2.0 * sigma))
-        radius = max(1, min(radius, 30))
+    # 4. Compute per-point Gaussian
+    mean_size = sizes.mean(dim=1)  # (N,)
+    sigmas = mean_size * xyz_cam[:, 2] * 2.0  # (N,)
+    sigmas = sigmas.clamp(min=1e-6).view(N, 1, 1)  # prevent div by zero
 
-        patch_size = radius * 2 + 1
+    gaussians = torch.exp(-dist2.unsqueeze(0) / (2 * sigmas**2))  # (N, patch_size, patch_size)
+    gaussians = gaussians / gaussians.view(N, -1).amax(dim=1, keepdim=True).unsqueeze(-1)
 
-        y, x = torch.meshgrid(torch.arange(patch_size, device=device), torch.arange(patch_size, device=device), indexing='ij')
-        y = y - radius
-        x = x - radius
+    # 5. Color and Alpha patches
+    colors = colors.squeeze(2)  # (N, 3)
+    alpha_patches = gaussians * opacities.view(N, 1, 1)  # (N, patch_size, patch_size)
+    color_patches = colors.view(N, 3, 1, 1) * alpha_patches.unsqueeze(1)  # (N, 3, patch_size, patch_size)
 
-        dist2 = (x**2 + y**2).float()
-        gaussian = torch.exp(-dist2 / (2 * sigma**2))
-        gaussian = gaussian / gaussian.max()
+    # 6. Where to splat
+    cx = proj[:, 0]
+    cy = proj[:, 1]
+    cx = cx.round().long()
+    cy = cy.round().long()
 
-        # center in image coordinates
-        cx, cy = u, v
+    # Compute bounding boxes
+    x0 = cx - patch_radius
+    x1 = cx + patch_radius + 1
+    y0 = cy - patch_radius
+    y1 = cy + patch_radius + 1
 
-        x0 = cx - radius
-        x1 = cx + radius + 1
-        y0 = cy - radius
-        y1 = cy + radius + 1
+    # 7. Filter patches that go completely out of bounds
+    valid = (x1 > 0) & (x0 < W) & (y1 > 0) & (y0 < H)
+    x0 = x0[valid]
+    x1 = x1[valid]
+    y0 = y0[valid]
+    y1 = y1[valid]
+    color_patches = color_patches[valid]
+    alpha_patches = alpha_patches[valid]
 
-        alpha_patch = gaussian * opacities[i]
-        color_patch = colors[i].view(3, 1, 1) * alpha_patch
+    N_valid = x0.shape[0]
+    if N_valid == 0:
+        print("No valid points after bounds check.")
+        return image
 
-        # handle out-of-bounds patches
-        patch_x0 = max(0, -x0)
-        patch_y0 = max(0, -y0)
-        patch_x1 = patch_x0 + min(x1, W) - max(x0, 0)
-        patch_y1 = patch_y0 + min(y1, H) - max(y0, 0)
+    # 8. Batch splatting
+    for i in range(N_valid):
+        x0_i, x1_i = x0[i], x1[i]
+        y0_i, y1_i = y0[i], y1[i]
 
-        x0 = max(0, x0)
-        y0 = max(0, y0)
-        x1 = min(W, x1)
-        y1 = min(H, y1)
+        patch_x0 = max(0, -x0_i)
+        patch_y0 = max(0, -y0_i)
+        patch_x1 = patch_x0 + min(x1_i, W) - max(x0_i, 0)
+        patch_y1 = patch_y0 + min(y1_i, H) - max(y0_i, 0)
 
-        alpha_patch_cropped = alpha_patch[patch_y0:patch_y1, patch_x0:patch_x1]
-        color_patch_cropped = color_patch[:, patch_y0:patch_y1, patch_x0:patch_x1]
+        img_x0 = max(0, x0_i)
+        img_y0 = max(0, y0_i)
+        img_x1 = min(W, x1_i)
+        img_y1 = min(H, y1_i)
 
-        # safer code to avoid gradient computation error in backward pass
-        image_patch = image[:, y0:y1, x0:x1].clone()
-        image[:, y0:y1, x0:x1] = image_patch * (1 - alpha_patch_cropped) + color_patch_cropped
+        color_patch_cropped = color_patches[i, :, patch_y0:patch_y1, patch_x0:patch_x1]
+        alpha_patch_cropped = alpha_patches[i, patch_y0:patch_y1, patch_x0:patch_x1]
 
-        alpha_patch_full = alpha[:, y0:y1, x0:x1].clone()
-        alpha[:, y0:y1, x0:x1] = alpha_patch_full + alpha_patch_cropped
+        image_patch = image[:, img_y0:img_y1, img_x0:img_x1]
+        image[:, img_y0:img_y1, img_x0:img_x1] = image_patch * (1 - alpha_patch_cropped) + color_patch_cropped
 
+        alpha_patch = alpha[:, img_y0:img_y1, img_x0:img_x1]
+        alpha[:, img_y0:img_y1, img_x0:img_x1] = alpha_patch + alpha_patch_cropped
+
+    # 9. Final composition with background
     image = image + background.to(device).view(3, 1, 1) * (1 - alpha.clamp(0, 1))
     image = image.clamp(0, 1)
 
-    # save the output
+    # Save the output
     save_path = "renders"
     os.makedirs(save_path, exist_ok=True)
     filename = os.path.join(save_path, f'render_{frame_id:04d}.png')
     vutils.save_image(image, filename)
-    print(f"saved image to {filename}")
+    print(f"Saved image to {filename}")
 
     return image
