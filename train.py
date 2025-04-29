@@ -22,13 +22,8 @@ def load_ground_truth_image(path, device):
     ])
     return transform(image).to(device)
 
-
-def dummy_renderer(xyz, scaling, colors, opacity, camera_params):
-    weighted = colors * opacity
-    return weighted.sum(dim=0).unsqueeze(0)
-
 # changed num_steps=10 -> 2
-def training_step(model, gt_image, camera, num_steps=2):
+def training_step(model, gt_image, camera, num_steps=10):
     optimizer = model.optimizer
     for i in range(num_steps):
         print(f"Step number: {i}")

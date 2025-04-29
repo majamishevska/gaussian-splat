@@ -48,7 +48,8 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
     # loop through each (pre-checked) gaussian point
     for i in range(xyz_cam.shape[0]):
-        print(f"Going through: {i}")
+        if i%1000 == 0:
+            print(f"Going through: {i}")
 
         pos_cam = xyz_cam[i]
         u = int(proj[i, 0])
