@@ -23,9 +23,7 @@ def load_ground_truth_image(path, device):
     return transform(image).to(device)
 
 # changed num_steps=10 -> 2
-def training_step(model, gt_image, camera, num_steps=10):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = model.to(device)
+def training_step(model, gt_image, camera, device, num_steps=10):
     gt_image = gt_image.to(device)
     #camera = {k: v.to(device) for k, v in camera.items()} 
     print("Current device:", next(model.parameters()).device)
@@ -90,7 +88,7 @@ def main():
     pointcloud, cameras, image_details = load_pointcloud_from_colmap(dataset_path)
     print(f"cameras: {cameras}")
 
-    model = GaussianModel(pointcloud, points, colors, rot, opa)
+    model = GaussianModel(pointcloud, points, colors, rot, opa, device)
 
     for image_id, image_info in image_details.items():
         image_name = image_info['name']
@@ -129,7 +127,7 @@ def main():
         }
 
         print(f"Training on image: {image_name}")
-        training_step(model, gt_image=ground_truth_image, camera=camera)
+        training_step(model, gt_image=ground_truth_image, camera=camera, device=device)
 
 def visualize_point_cloud(xyz, colors, title="Point Cloud Visualization"):
     xyz = xyz.detach().cpu().numpy()

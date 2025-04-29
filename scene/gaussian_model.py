@@ -39,9 +39,9 @@ class GaussianModel(nn.Module):
         ])
 
     ''' Uses the point cloud to initialize trainable parameters. If unavailable, intializes from other params'''
-    def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None):
+    def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None, device=None):
         super().__init__()
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = device
         self.setup()
         
         if pcd is not None:
