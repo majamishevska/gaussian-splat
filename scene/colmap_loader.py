@@ -117,45 +117,7 @@ def read_points3D_binary(path):
             }
     return points3D
 
-#load COLMAP data
-#dataset path is dataset
-def load_colmap_data(dataset_path):
-    if os.path.exists(os.path.join(dataset_path, "cameras.bin")):
-        cameras_file = os.path.join(dataset_path, "cameras.bin")
-        images_file = os.path.join(dataset_path, "images.bin")
-        points3D_file = os.path.join(dataset_path, "points3D.bin")
-
-        cameras = read_cameras_binary(cameras_file)
-        images = read_images_binary(images_file)
-        points3D = read_points3D_binary(points3D_file)
-    else:
-        cameras_file = os.path.join(dataset_path, "cameras.txt")
-        images_file = os.path.join(dataset_path, "images.txt")
-        points3D_file = os.path.join(dataset_path, "points3D.txt")
-
-        cameras = read_cameras_text(cameras_file)
-        images = read_images_text(images_file)
-        points3D = read_points3D_text(points3D_file)
-
-    return cameras, images, points3D
-
-
-#initialize pointcloud with xyz coordinates and rgb 
-def load_pointcloud_from_colmap(dataset_path):
-    cameras, images, points3D = load_colmap_data(dataset_path)
-
-    points = []
-    colors = []
-    for p in points3D.values():
-        points.append(p["xyz"])
-        colors.append(p["rgb"])
-
-    #normalize colors
-    points = np.array(points, dtype=np.float32)
-    colors = np.array(colors, dtype=np.uint8) / 255.0  # Normalize to [0, 1]
-    normals = None
-    return BasicPointCloud(points, colors, normals), cameras, images
-
+#Same set of functions for reading txt files instead of bin files:
 def read_cameras_text(path):
     cameras = {}
     with open(path, "r") as f:
@@ -231,6 +193,45 @@ def read_points3D_text(path):
         }
     return points3D
 
+#load COLMAP data
+#dataset path is dataset
+def load_colmap_data(dataset_path):
+    if os.path.exists(os.path.join(dataset_path, "cameras.bin")):
+        cameras_file = os.path.join(dataset_path, "cameras.bin")
+        images_file = os.path.join(dataset_path, "images.bin")
+        points3D_file = os.path.join(dataset_path, "points3D.bin")
+
+        cameras = read_cameras_binary(cameras_file)
+        images = read_images_binary(images_file)
+        points3D = read_points3D_binary(points3D_file)
+    else:
+        cameras_file = os.path.join(dataset_path, "cameras.txt")
+        images_file = os.path.join(dataset_path, "images.txt")
+        points3D_file = os.path.join(dataset_path, "points3D.txt")
+
+        cameras = read_cameras_text(cameras_file)
+        images = read_images_text(images_file)
+        points3D = read_points3D_text(points3D_file)
+
+    return cameras, images, points3D
+
+
+#initialize pointcloud with xyz coordinates and rgb 
+def load_pointcloud_from_colmap(dataset_path):
+    cameras, images, points3D = load_colmap_data(dataset_path)
+
+    points = []
+    colors = []
+    for p in points3D.values():
+        points.append(p["xyz"])
+        colors.append(p["rgb"])
+
+    #normalize colors
+    points = np.array(points, dtype=np.float32)
+    colors = np.array(colors, dtype=np.uint8) / 255.0  # Normalize to [0, 1]
+    #do we want this?????
+    normals = None
+    return BasicPointCloud(points, colors, normals), cameras, images
 
 #dataset_path = "dataset/south-building"
 #pointcloud = load_pointcloud_from_dataset(dataset_path)
