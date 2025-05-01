@@ -14,6 +14,7 @@ from render import render
 from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
+from torch.amp import autocast, GradScaler
 
 def load_ground_truth_image(path, device):
     image = Image.open(path).convert('RGB')
@@ -22,10 +23,10 @@ def load_ground_truth_image(path, device):
     ])
     return transform(image).to(device)
 
+scaler = GradScaler()
 # changed num_steps=10 -> 2
 def training_step(model, gt_image, camera, device, num_steps=10):
     gt_image = gt_image.to(device)
-    #camera = {k: v.to(device) for k, v in camera.items()} 
     print("Current device:", next(model.parameters()).device)
 
     optimizer = model.optimizer
@@ -36,22 +37,27 @@ def training_step(model, gt_image, camera, device, num_steps=10):
 
         print(f"Step number: {i}")
         optimizer.zero_grad()
+        
+        with autocast(device_type="cuda"):
+            rendered = render(camera=camera, model=model)
+            print(f"does render require grad: {rendered.requires_grad}")
+            print(f"render dtype: {rendered.dtype} gt dtype: {gt_image.dtype}")
 
-        rendered = render(camera=camera, model=model)
-        print(f"does render require grad: {rendered.requires_grad}")
-        print(f"render dtype: {rendered.dtype} gt dtype: {gt_image.dtype}")
+            print("Rendered image shape:", rendered.shape)
 
-        print("Rendered image shape:", rendered.shape)
+            print("Calculating loss")
+            loss = l1_loss(rendered, gt_image)
+            print(f"Loss value: {loss.item():.8f}")
 
-        print("Calculating loss")
-        loss = l1_loss(rendered, gt_image)
-        print(f"Loss value: {loss.item():.8f}")
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
 
-        print("Backpropagating")
-        loss.backward()
+        # print("Backpropagating")
+        # loss.backward()
 
-        print("Optimizer stepping")
-        optimizer.step()
+        # print("Optimizer stepping")
+        # optimizer.step()
 
         #Print gradient stats
         for name, param in model.named_parameters():
@@ -60,10 +66,6 @@ def training_step(model, gt_image, camera, device, num_steps=10):
                 print(f"Gradient norm for {name}: {grad_norm:.6f}")
             else:
                 print(f"No gradient for {name}")
-
-        if i % 5 == 0:  
-            visualize_point_cloud(model.get_xyz(), model.get_color(), title=f"Step {i}")
-
         #Print loss stats
         print(f"Step {i} — Loss: {loss.item():.8f}")
 
@@ -89,7 +91,7 @@ def main():
     print(f"cameras: {cameras}")
 
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
-
+    img_count = 0
     for image_id, image_info in image_details.items():
         image_name = image_info['name']
         ground_truth_path = os.path.join(images_folder, image_name)
@@ -125,23 +127,38 @@ def main():
             'height': height,
             'width': width
         }
-
-        print(f"Training on image: {image_name}")
+        
+        img_count+=1
+        print(f"Training on image: {image_name} \n Image Number: {img_count}")
         training_step(model, gt_image=ground_truth_image, camera=camera, device=device)
+        save_model(model)
 
-def visualize_point_cloud(xyz, colors, title="Point Cloud Visualization"):
-    xyz = xyz.detach().cpu().numpy()
-    colors = colors.detach().cpu().numpy()
-    colors = np.clip(colors, 0.0, 1.0)
 
-    fig = plt.figure()
-    ax = fig.add_subplot(111, projection='3d')
-    ax.scatter(xyz[:, 0], xyz[:, 1], xyz[:, 2], c=colors, s=50)
-    ax.set_title(title)
-    ax.set_xlabel('X')
-    ax.set_ylabel('Y')
-    ax.set_zlabel('Z')
-    plt.show()
+def save_model(model, path="model.pt"):
+    torch.save({
+        "xyz": model.xyz,
+        "colors": model.colors,
+        "scaling": model.scaling,
+        "opacity": model.opacity,
+        "rotation": model.rotation,
+        "features_rest": model.features_rest,
+    }, path)
+    print(f"Saved model to {path}")
+
+def load_model(path, device="cuda"):
+    checkpoint = torch.load(path, map_location=device)
+    model = GaussianModel(pcd=None, device=device)
+
+    model.xyz = torch.nn.Parameter(checkpoint["xyz"].to(device), requires_grad=True)
+    model.colors = torch.nn.Parameter(checkpoint["colors"].to(device), requires_grad=True)
+    model.scaling = torch.nn.Parameter(checkpoint["scaling"].to(device), requires_grad=True)
+    model.opacity = torch.nn.Parameter(checkpoint["opacity"].to(device), requires_grad=True)
+    model.rotation = torch.nn.Parameter(checkpoint["rotation"].to(device), requires_grad=True)
+    model.features_rest = torch.nn.Parameter(checkpoint["features_rest"].to(device), requires_grad=True)
+
+    model.replace_tensor_to_optimizer()
+    print(f"Loaded model from {path}")
+    return model
 
 if __name__ == "__main__":
     main()
