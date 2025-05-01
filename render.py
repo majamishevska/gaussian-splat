@@ -63,8 +63,13 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     dist2 = (x_grid**2 + y_grid**2).float()  # (patch_size, patch_size)
 
     # 4. Compute per-point Gaussian
+
+    #Line 65 is flaky
+    #size of gaussian meant to be fixed, not scaled based on depth
+
     mean_size = sizes.mean(dim=1)  # (N,)
-    sigmas = mean_size * xyz_cam[:, 2] * 2.0  # (N,)
+    sigmas = mean_size * xyz_cam[:, 2] * 2.0  # (N,) #meshgrid on 71 will slow this down
+    #instead, make a set of samples on the plane that relate to the number of xy positions needed to be sampled for gaussian
     sigmas = sigmas.clamp(min=1e-6).view(N, 1, 1)  # prevent div by zero
 
     gaussians = torch.exp(-dist2.unsqueeze(0) / (2 * sigmas**2))  # (N, patch_size, patch_size)
@@ -106,7 +111,7 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
         x0_i, x1_i = x0[i], x1[i]
         y0_i, y1_i = y0[i], y1[i]
 
-        patch_x0 = max(0, -x0_i)
+        patch_x0 = max(0, -x0_i) #functions must be differentiable, no min and max
         patch_y0 = max(0, -y0_i)
         patch_x1 = patch_x0 + min(x1_i, W) - max(x0_i, 0)
         patch_y1 = patch_y0 + min(y1_i, H) - max(y0_i, 0)
@@ -137,3 +142,7 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     print(f"Saved image to {filename}")
 
     return image
+
+
+#use 1000 larger gaussians rather than more and sharper ones 
+#need to have a gaussian covering each pixel; need coverage over image

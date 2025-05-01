@@ -302,3 +302,6 @@ def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
 
 #dataset_path = "dataset/south-building"
 #pointcloud = load_pointcloud_from_dataset(dataset_path)
+
+#add points to colmap to get evenly distributed grid
+#GOOD IDEA to downsample 
