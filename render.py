@@ -71,7 +71,7 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     mean_size = sizes.mean(dim=1)  # (N,)
     sigmas = mean_size * xyz_cam[:, 2] * 2.0  # (N,) #meshgrid on 71 will slow this down
     #instead, make a set of samples on the plane that relate to the number of xy positions needed to be sampled for gaussian
-    sigmas = sigmas.clamp(min=1e-6).view(N, 1, 1)  # prevent div by zero
+    #sigmas = sigmas.clamp(min=1e-6).view(N, 1, 1)  # prevent div by zero
 
     sigma = size * pos_cam[2] * 2.0  # depth-aware scaling
     radius = max(1, int(2.0 * sigma))
