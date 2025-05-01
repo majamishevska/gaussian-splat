@@ -2,6 +2,7 @@ import os
 import struct
 import numpy as np
 from utils.graphics_utils import BasicPointCloud
+from sklearn.neighbors import NearestNeighbors
 
 '''colmap_loader reads COLMAP image data, loads and parses it into numpy arrays, and builds a BasicPointCloud of positions, colors for the images'''
 
@@ -217,7 +218,7 @@ def load_colmap_data(dataset_path):
 
 
 #initialize pointcloud with xyz coordinates and rgb 
-def load_pointcloud_from_colmap(dataset_path):
+def load_pointcloud_from_colmap(dataset_path, apply_gaussian=False):
     cameras, images, points3D = load_colmap_data(dataset_path)
 
     points = []
@@ -225,13 +226,79 @@ def load_pointcloud_from_colmap(dataset_path):
     for p in points3D.values():
         points.append(p["xyz"])
         colors.append(p["rgb"])
-
+       
     #normalize colors
     points = np.array(points, dtype=np.float32)
     colors = np.array(colors, dtype=np.uint8) / 255.0  # Normalize to [0, 1]
-    #do we want this?????
+
+    #Option to apply Gaussian downsampling to reduce the size of the pointcloud
+    if apply_gaussian:
+        points, colors = gaussian_downsample_points(points, colors)
+
+        print("Pointcloud size post filter: ", len(points))
+
+    print("Pointcloud size no filter: ", len(points))
+    
+    #normals = compute_normals(points)
     normals = None
     return BasicPointCloud(points, colors, normals), cameras, images
+
+
+
+# def compute_normals(points, k=10):
+#     """Estimate normals using PCA on k-nearest neighbors."""
+#     neigh = NearestNeighbors(n_neighbors=k + 1).fit(points)
+#     _, idx = neigh.kneighbors(points)
+#     normals = []
+#     for i in range(len(points)):
+#         neighbors = points[idx[i][1:]]
+#         cov = np.cov(neighbors - points[i], rowvar=False)
+#         _, eigvecs = np.linalg.eigh(cov)
+#         normal = eigvecs[:, 0]
+#         normals.append(normal)
+#     return np.array(normals, dtype=np.float32)
+
+#Option to apply Gaussian downsampling to reduce the size of the pointcloud
+def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
+    """Apply Gaussian smoothing to pointcloud positions and colors so as to reduce the size of the pointcloud"""
+
+    #use nearest neighbors to select window of nearest neighbors in 4 pixel radius for each point
+    nbrs = NearestNeighbors(radius=4, algorithm='auto').fit(points)
+    neighborhoods = nbrs.radius_neighbors(points, return_distance=True)
+
+    visited = np.zeros(len(points), dtype=bool)
+    new_points = []
+    new_colors = []
+
+     #Skip neighbors that have been visited already or when no neighbors
+    for i, (indices, distances) in enumerate(zip(*neighborhoods)):
+        if visited[i] or len(indices) == 0:
+            continue
+
+        unvisited_mask = ~visited[indices]
+        indices = indices[unvisited_mask]
+        distances = distances[unvisited_mask]
+        if len(indices) == 0:
+            continue
+
+        visited[indices] = True
+
+        neighbor_pts = points[indices]
+        neighbor_colors = colors[indices]
+
+        #Manually compute Gaussian weights
+        weights = np.exp(-distances**2 / (2 * sigma**2))
+        weights /= np.sum(weights) + 1e-8
+
+        avg_pt = np.sum(neighbor_pts * weights[:, np.newaxis], axis=0)
+        avg_color = np.sum(neighbor_colors * weights[:, np.newaxis], axis=0)
+
+        new_points.append(avg_pt)
+        new_colors.append(avg_color)
+
+    return np.array(new_points, dtype=np.float32), np.array(new_colors, dtype=np.float32)
+
+
 
 #dataset_path = "dataset/south-building"
 #pointcloud = load_pointcloud_from_dataset(dataset_path)
