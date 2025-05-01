@@ -85,7 +85,7 @@ def main():
     dataset_path = "dataset/south-building/sparse"
     camera = None
 
-    pointcloud, cameras, image_details = load_pointcloud_from_colmap(dataset_path)
+    pointcloud, cameras, image_details = load_pointcloud_from_colmap(dataset_path, apply_gaussian=True)
     print(f"cameras: {cameras}")
 
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
