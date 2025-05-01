@@ -18,9 +18,10 @@ class GaussianModel(nn.Module):
 
     def setup(self):
         def setup_covariance(scaling, rotation, scaling_modifier):
-            cov = build_scaling_rotation(scaling_modifier * scaling, rotation)
-            cov = cov @ cov.transpose(1, 2)
-            sym = strip_symmetric(cov)
+            cov = build_scaling_rotation(scaling_modifier * scaling, rotation) #s@r which gives oriented ellipse in space
+            print(f"scaled oriented rotation matrix shape: {cov.shape}")
+            cov = cov @ cov.transpose(1, 2) #ensures symmetry and non-negativity
+            sym = strip_symmetric(cov) #throws away 3 elements to make a 6 element covariance matrix
             return sym
 
         self.covariance_activation = setup_covariance
@@ -30,13 +31,16 @@ class GaussianModel(nn.Module):
         self.inverse_opacity_activation = inverse_sigmoid
         self.rotation_activation = torch.nn.functional.normalize
 
-    def setup_optimizer(self):
-        self.optimizer = torch.optim.Adam([
-            {'params': self.xyz, 'lr': 1e-2},
-            {'params': self.colors, 'lr': 1e-2},
-            {'params': self.scaling, 'lr': 1e-3},
-            {'params': self.opacity, 'lr': 1e-3}
-        ])
+        def setup_optimizer(self):
+            self.optimizer = torch.optim.Adam([
+                {'params': self.xyz, 'lr': 1e-2},
+                {'params': self.colors, 'lr': 1e-2},
+                {'params': self.scaling, 'lr': 1e-3},
+                {'params': self.opacity, 'lr': 1e-3}
+            ])
+        
+        setup_optimizer()
+        setup_covariance()
 
     ''' Uses the point cloud to initialize trainable parameters. If unavailable, intializes from other params'''
     def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None, device=None):
@@ -112,7 +116,7 @@ class GaussianModel(nn.Module):
         self.setup_optimizer()
 
     def prune_points(self, threshold=0.01):
-        """Prune Gaussians with sigmoid(opacity) below a threshold."""
+        """Prune Gaussians with sigmoid (opacity) below a threshold."""
         with torch.no_grad():
             #computing opacity and masking
             opacity_vals = torch.sigmoid(self.opacity).squeeze()
@@ -134,6 +138,8 @@ class GaussianModel(nn.Module):
             self.max_radii2D = self.max_radii2D[keep_mask]
 
             self.replace_tensor_to_optimizer()
+
+
 
 ''' Helper function to load the model'''
 def load_ply(self, path):
