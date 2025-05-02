@@ -233,7 +233,7 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=False):
 
     #Option to apply Gaussian downsampling to reduce the size of the pointcloud
     if apply_gaussian:
-        points, colors = gaussian_downsample_points(points, colors)
+        #points, colors = gaussian_downsample_points(points, colors)
 
         print("Pointcloud size post filter: ", len(points))
 
