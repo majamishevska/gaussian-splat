@@ -17,6 +17,17 @@ class GaussianModel(nn.Module):
     ''' 
 
     def setup(self, scaling, rotation, scaling_modifier):
+=======
+    def setup_optimizer(self):
+        self.optimizer = torch.optim.Adam([
+            {'params': self.xyz, 'lr': 1e-2},
+            {'params': self.colors, 'lr': 1e-2},
+            {'params': self.scaling, 'lr': 1e-3},
+            {'params': self.opacity, 'lr': 1e-3}
+        ])
+        
+    def setup(self):
+
         def setup_covariance(scaling, rotation, scaling_modifier):
             cov = build_scaling_rotation(scaling_modifier * scaling, rotation) #s@r which gives oriented ellipse in space
             print(f"scaled oriented rotation matrix shape: {cov.shape}")
@@ -78,6 +89,10 @@ class GaussianModel(nn.Module):
 
     def get_opacity(self):
         return torch.sigmoid(self.opacity)
+    
+    #Added this just for render, fix implementation
+    def get_rotation(self):
+        return self.rotation_activation(self.rotation)
 
     ''' Creates the trainable parameters from the provided point cloud '''
     def create_from_pcd(self, pcd: BasicPointCloud, cam_info=None, spatial_lr_scale=None):
