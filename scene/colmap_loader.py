@@ -214,11 +214,14 @@ def load_colmap_data(dataset_path):
         images = read_images_text(images_file)
         points3D = read_points3D_text(points3D_file)
 
+    print("loaded colmap data")
+
     return cameras, images, points3D
 
 
 #initialize pointcloud with xyz coordinates and rgb 
 def load_pointcloud_from_colmap(dataset_path, apply_gaussian=False):
+    print("loading pointclouds from colmap")
     cameras, images, points3D = load_colmap_data(dataset_path)
 
     points = []
