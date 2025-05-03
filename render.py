@@ -7,7 +7,7 @@ from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
 
-def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
+def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0, 0])):
     device = model.get_xyz().device
 
     # get image resolution and camera matrices
@@ -20,12 +20,13 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
     alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
 
-    # get parameters from the model
-    xyz = model.get_xyz()               
-    colors = model.get_color()          
-    opacities = model.get_opacity()     
-    scalings = model.get_scaling()     
-    rotations = model.get_rotation() 
+    # get parameters from the model                
+    xyz = model.get_xyz()  
+    opacities = model.get_opacity()
+    colors = model.get_color()
+    scalings = model.get_scaling()
+    rotations = model.get_rotation()
+    #features_rest = model.get_features_rest()  
 
     #**************************************************
     # transform 3d points into camera space
@@ -33,59 +34,48 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     xyz_hom = torch.cat([xyz, ones], dim=1) 
     xyz_cam = (T @ xyz_hom.t()).t()[:, :3]   
 
-    # keep only points in front of the camera
-    z_min = 1e-2  # or 0.01 meters
-    in_front = xyz_cam[:, 2] > z_min
+    #view_dir = torch.nn.functional.normalize(-xyz_cam, dim=-1)  # [N, 3]
 
-    # in_front = xyz_cam[:, 2] > 0
+    # keep only points in front of the camera
+    z_min = 1e-2 
+    in_front = xyz_cam[:, 2] > z_min
     xyz_cam = xyz_cam[in_front]
     colors = colors[in_front]
     opacities = opacities[in_front]
     scalings = scalings[in_front]
     rotations = rotations[in_front]
 
+    # compute SH colors
+    # colors = eval_sh(2, features_rest, view_dir)
+    # colors = colors.clamp(0.0, 1.0)
+
     # project 3d points to 2d screen space
     proj = (K @ xyz_cam.t()).t()
     proj = proj[:, :2] / proj[:, 2:]
-
-    # keep only points inside screen
-    #in_screen = (proj[:, 0] >= 0) & (proj[:, 0] < W) & (proj[:, 1] >= 0) & (proj[:, 1] < H)
-    # xyz_cam = xyz_cam[in_screen]
-    # proj = proj[in_screen]
-    # colors = colors[in_screen]
-    # opacities = opacities[in_screen]
-    # scalings = scalings[in_screen]
-    # rotations = rotations[in_screen]
     #**************************************************
 
     # define 2d grid to sample each gaussian
-    num_samples = 32
-    sample_range = torch.linspace(-1.0, 1.0, steps=num_samples, device=device)
-    xv = sample_range.view(1, -1).expand(num_samples, num_samples)
-    yv = sample_range.view(-1, 1).expand(num_samples, num_samples)
-    coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2)
+    num_samples = 86
+
+    # scale coordinate grid to cover ~3 standard deviations of each Gaussian
+    grid_std = 3.0
+    coords_range = torch.linspace(-grid_std, grid_std, steps=num_samples, device=device)
+    xv = coords_range.view(1, -1).expand(num_samples, num_samples)
+    yv = coords_range.view(-1, 1).expand(num_samples, num_samples)
+    coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2) 
 
     # loop through each (pre-checked) gaussian point
     for i in range(xyz_cam.shape[0]):
         if i % 1000 == 0:
             print(f"Rendering point {i}/{proj.shape[0]}")
 
-        # apply differentiable [?] scaling
-        fx = K[0,0] 
-        fy = K[1,1]
-        cx = K[0,2] 
-        cy = K[1,2] 
+        cx, cy = K[0,2], K[1,2] 
+        
+        # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
+        sx = F.softplus(scalings[i][0]) + 1e-4
+        sy = F.softplus(scalings[i][1]) + 1e-4
 
-         # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
-        # sx, sy = torch.full((2,2),fill_value=0.5, device=device)
-        # sx = fx * sx / xyz_cam[i, 2]
-        # sy = fy * sy / xyz_cam[i, 2]
-
-        depth = xyz_cam[i, 2]
-        sx = fx * 0.5 / depth
-        sy = fy * 0.5 / depth
-
-        cov2D_i = project_gaussian(sx, sy)
+        cov2D_i = project_gaussian(sx, sy, rotations[i])
         cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device)
         inv_cov = torch.inverse(cov2D_i)
 
@@ -93,10 +83,10 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
             print(f"Skipping invalid gaussian {i}")
             continue
 
-        coords_trans = coords @ inv_cov
-        dists = (coords_trans * coords).sum(dim=-1).reshape(num_samples, num_samples)
-        
+        #coords_trans = coords @ inv_cov
+        # dists = (coords_trans * coords).sum(dim=-1).reshape(num_samples, num_samples)
         #dists = (coords @ inv_cov @ coords.t()).diag().reshape(num_samples, num_samples)
+        dists = torch.einsum('ni,ij,nj->n', coords, inv_cov, coords).reshape(num_samples, num_samples)
         gaussian = torch.exp(-0.5 * dists)
         gaussian = gaussian / gaussian.max()
 
@@ -129,6 +119,8 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
         # get gaussian patch and scale by opacity and color
         alpha_patch = gaussian[py0:py1, px0:px1] * opacities[i]
+        alpha_patch = alpha_patch.clamp(0.0, 1.0)
+
         color_patch = colors[i].view(3, 1, 1) * alpha_patch
 
         # blend into canvas
@@ -150,8 +142,9 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     image = image.clamp(0, 1)
 
     # save the output
-    os.makedirs("renders", exist_ok=True)
-    filename = os.path.join("renders", f"render_{frame_id:04d}.png")
+    folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
+    os.makedirs(folder, exist_ok=True)
+    filename = os.path.join(folder, f"render_{frame_id:04d}.png")
     vutils.save_image(image, filename)
     print(f"saved image to {filename}")
 
@@ -159,13 +152,20 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
 #use 1000 larger gaussians rather than more and sharper ones 
 #need to have a gaussian covering each pixel; need coverage over image
+def project_gaussian(sx, sy, quat):
+    """
+    Projects a 3D Gaussian with anisotropic scaling (sx, sy) and quaternion rotation to 2D screen space.
+    (assumes rotation only affects in-plane orientation!)
+    """
+    # device = quat.device
+    quat = F.normalize(quat, dim=0)
+    qw, qx, qy, qz = quat
+    theta = torch.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2))
+    cos_theta = torch.cos(theta)
+    sin_theta = torch.sin(theta)
+    R = torch.stack([torch.stack([cos_theta, -sin_theta]), torch.stack([sin_theta,  cos_theta]) ], dim=0)  # shape (2, 2)
+    S = torch.diag(torch.stack([sx ** 2, sy ** 2]))
 
-def project_gaussian(sx, sy):
-    """Creates a 2D diagonal covariance matrix from screen-space stddevs."""
-    device = sx.device if isinstance(sx, torch.Tensor) else 'cpu'
-    cov2D = torch.zeros((2, 2), device=device)
-    cov2D[0, 0] = sx ** 2
-    cov2D[1, 1] = sy ** 2
-    return cov2D
+    cov = R @ S @ R.T
 
-
+    return cov

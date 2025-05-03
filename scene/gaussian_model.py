@@ -21,9 +21,11 @@ class GaussianModel(nn.Module):
             {'params': self.xyz, 'lr': 1e-2},
             {'params': self.colors, 'lr': 1e-2},
             {'params': self.scaling, 'lr': 1e-3},
-            {'params': self.opacity, 'lr': 1e-3}
+            {'params': self.opacity, 'lr': 1e-3},
+            {'params': self.rotation, 'lr': 1e-3},
+            {'params': self.features_rest, 'lr': 1e-3},  # optional if SH used
         ])
-        
+
     def setup(self):
 
         def setup_covariance(scaling, rotation, scaling_modifier):
@@ -77,10 +79,13 @@ class GaussianModel(nn.Module):
 
     def get_opacity(self):
         return torch.sigmoid(self.opacity)
-    
-    #Added this just for render, fix implementation
+
     def get_rotation(self):
         return self.rotation
+    
+    def get_features_rest(self):
+        return self.features_rest
+
 
     ''' Creates the trainable parameters from the provided point cloud '''
     def create_from_pcd(self, pcd: BasicPointCloud, cam_info=None, spatial_lr_scale=None):

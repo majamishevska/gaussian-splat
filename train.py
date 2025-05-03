@@ -25,7 +25,7 @@ def load_ground_truth_image(path, device):
 
 scaler = GradScaler()
 # changed num_steps=10 -> 2
-def training_step(model, gt_image, camera, device, num_steps=10):
+def training_step(model, gt_image, camera, device, img_count, num_steps=10):
     gt_image = gt_image.to(device)
     print("Current device:", next(model.parameters()).device)
 
@@ -39,7 +39,7 @@ def training_step(model, gt_image, camera, device, num_steps=10):
         optimizer.zero_grad()
         
         with autocast(device_type="cuda"):
-            rendered = render(camera=camera, model=model)
+            rendered = render(camera=camera, model=model, frame_id=i, image_id=img_count)
             print(f"does render require grad: {rendered.requires_grad}")
             print(f"render dtype: {rendered.dtype} gt dtype: {gt_image.dtype}")
 
@@ -53,11 +53,11 @@ def training_step(model, gt_image, camera, device, num_steps=10):
         scaler.step(optimizer)
         scaler.update()
 
-        # print("Backpropagating")
-        # loss.backward()
+        print("Backpropagating")
+        loss.backward()
 
-        # print("Optimizer stepping")
-        # optimizer.step()
+        print("Optimizer stepping")
+        optimizer.step()
 
         #Print gradient stats
         for name, param in model.named_parameters():
@@ -130,7 +130,7 @@ def main():
         
         img_count+=1
         print(f"Training on image: {image_name} \n Image Number: {img_count}")
-        training_step(model, gt_image=ground_truth_image, camera=camera, device=device)
+        training_step(model, gt_image=ground_truth_image, camera=camera, device=device, img_count=img_count)
         save_model(model)
 
 
