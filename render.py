@@ -68,7 +68,7 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
         # sx, sy = F.softplus(scalings[i][:2]) + 1e-4
 
         # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
-        sx = sy = 0.1
+        sx = sy = 0.5
         # too small, need to experiment with bigger sizes
 
         # compute rotation matrix

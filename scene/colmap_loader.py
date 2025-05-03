@@ -220,7 +220,7 @@ def load_colmap_data(dataset_path):
 
 
 #initialize pointcloud with xyz coordinates and rgb 
-def load_pointcloud_from_colmap(dataset_path, apply_gaussian=False):
+def load_pointcloud_from_colmap(dataset_path, apply_gaussian=True):
     print("loading pointclouds from colmap")
     cameras, images, points3D = load_colmap_data(dataset_path)
 

@@ -16,8 +16,6 @@ class GaussianModel(nn.Module):
     '''Sets up covariance, optimizer, initializes the required properties with init 
     ''' 
 
-    def setup(self, scaling, rotation, scaling_modifier):
-=======
     def setup_optimizer(self):
         self.optimizer = torch.optim.Adam([
             {'params': self.xyz, 'lr': 1e-2},
@@ -42,21 +40,11 @@ class GaussianModel(nn.Module):
         self.inverse_opacity_activation = inverse_sigmoid
         self.rotation_activation = torch.nn.functional.normalize
 
-        def setup_optimizer(self):
-            self.optimizer = torch.optim.Adam([
-                {'params': self.xyz, 'lr': 1e-2},
-                {'params': self.colors, 'lr': 1e-2},
-                {'params': self.scaling, 'lr': 1e-3},
-                {'params': self.opacity, 'lr': 1e-3}
-            ])
-        
-        setup_optimizer(self)
-        setup_covariance(scaling, rotation, scaling_modifier)
-
     ''' Uses the point cloud to initialize trainable parameters. If unavailable, intializes from other params'''
     def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None, device=None):
         super().__init__()
         device = device
+        self.setup()
         
         if pcd is not None:
             points_np = np.asarray(pcd.points)
@@ -72,8 +60,8 @@ class GaussianModel(nn.Module):
             self.rotation = torch.nn.Parameter(rot.to(device), requires_grad=True)
             self.opacity = torch.nn.Parameter(opa.to(device), requires_grad=True)
             self.scaling = torch.nn.Parameter(torch.zeros(points.shape[0], 3, device=device), requires_grad=True)
-        
-        self.setup(self.scaling, self.rotation, scaling_modifier=1.0)
+
+        self.setup_optimizer()
 
     def get_covariance(self, scaling_modifier=1.0):
         return self.covariance_activation(self.get_scaling(), scaling_modifier, self.rot)
