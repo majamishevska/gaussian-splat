@@ -53,11 +53,11 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=10):
         scaler.step(optimizer)
         scaler.update()
 
-        print("Backpropagating")
-        loss.backward()
+        # print("Backpropagating")
+        # loss.backward()
 
-        print("Optimizer stepping")
-        optimizer.step()
+        # print("Optimizer stepping")
+        # optimizer.step()
 
         #Print gradient stats
         for name, param in model.named_parameters():
