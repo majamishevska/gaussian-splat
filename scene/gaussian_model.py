@@ -82,7 +82,7 @@ class GaussianModel(nn.Module):
     
     #Added this just for render, fix implementation
     def get_rotation(self):
-        return self.rotation_activation(self.rotation)
+        return self.rotation
 
     ''' Creates the trainable parameters from the provided point cloud '''
     def create_from_pcd(self, pcd: BasicPointCloud, cam_info=None, spatial_lr_scale=None):
@@ -98,8 +98,11 @@ class GaussianModel(nn.Module):
         features_rest = torch.zeros((N,3,15), device=device)
 
         scales = torch.full((N,3), 0.01, device=device)
-        rots = torch.zeros((N,4), device=device)
-        rots[:,0] = 1.0
+
+        rots = torch.zeros((N,), device=device)
+
+        # rots = torch.zeros((N,4), device=device)
+        # rots[:,0] = 1.0
 
         opacity = torch.full((N,1), -2.2, device=device)
         #-2.2 is used because after sigmoid it gives 0.1

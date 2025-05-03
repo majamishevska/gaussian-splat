@@ -258,17 +258,11 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=False):
 #         normals.append(normal)
 #     return np.array(normals, dtype=np.float32)
 
-#Option to apply Gaussian downsampling to reduce the size of the pointcloud
+
 # Option to apply Gaussian downsampling to reduce the size of the pointcloud
 def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
     """Apply Gaussian smoothing to pointcloud positions and colors so as to reduce the size of the pointcloud"""
 
-    # ❌ This causes memory issues with large pointclouds (e.g. >50k points)
-    #     Fix: Use kneighbors instead of radius_neighbors
-    # nbrs = NearestNeighbors(radius=4, algorithm='auto').fit(points)
-    # neighborhoods = nbrs.radius_neighbors(points, return_distance=True)
-
-    # ✅ FIX: Use k-nearest neighbors instead
     nbrs = NearestNeighbors(n_neighbors=k + 1, algorithm='auto').fit(points)
     distances, indices = nbrs.kneighbors(points)
 
@@ -276,16 +270,15 @@ def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
     new_points = []
     new_colors = []
 
-    # Skip neighbors that have been visited already or when no neighbors
     for i in range(len(points)):
         if visited[i]:
             continue
 
-        # ✅ FIX: Skip self by slicing [1:]
+        # fix: skip self
         neighbors = indices[i][1:]
         dists = distances[i][1:]
 
-        # ✅ FIX: Remove already visited neighbors
+        # fix: remove already visited neighbors
         unvisited_mask = ~visited[neighbors]
         neighbors = neighbors[unvisited_mask]
         dists = dists[unvisited_mask]
@@ -293,16 +286,14 @@ def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
         if len(neighbors) == 0:
             continue
 
-        # Include self in group for averaging
         group = np.append(neighbors, i)
         visited[group] = True
 
         neighbor_pts = points[group]
         neighbor_colors = colors[group]
 
-        # Compute Gaussian weights using distances
         weights = np.exp(-dists**2 / (2 * sigma**2))
-        weights = np.append(weights, 1.0)  # self weight
+        weights = np.append(weights, 1.0) 
         weights /= np.sum(weights) + 1e-8
 
         avg_pt = np.sum(neighbor_pts * weights[:, np.newaxis], axis=0)
@@ -312,8 +303,6 @@ def gaussian_downsample_points(points, colors, sigma=0.5, k=20):
         new_colors.append(avg_color)
 
     return np.array(new_points, dtype=np.float32), np.array(new_colors, dtype=np.float32)
-
-
 
 
 #dataset_path = "dataset/south-building"

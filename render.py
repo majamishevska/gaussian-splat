@@ -65,18 +65,18 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
             print(f"Rendering point {i}/{proj.shape[0]}")
 
         # apply differentiable [?] scaling
-        sx, sy = F.softplus(scalings[i][:2]) + 1e-4
+        # sx, sy = F.softplus(scalings[i][:2]) + 1e-4
 
-        # note implemented: size of gaussian meant to be fixed, not scaled based on depth
-        # sx = sy = 0.1
+        # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
+        sx = sy = 0.1
+        # too small, need to experiment with bigger sizes
 
-        # compute rotation matrix (only around Z axis for now)
-        qw, qx, qy, qz = rotations[i]
-        theta = torch.atan2(2 * (qw*qz + qx*qy), 1 - 2 * (qy**2 + qz**2))
+        # compute rotation matrix
+        theta = rotations[i] 
         cos_theta = torch.cos(theta)
         sin_theta = torch.sin(theta)
         R = torch.tensor([[cos_theta, -sin_theta],[sin_theta,  cos_theta]], device=device)
-        
+     
         # 2D covariance matrix
         S = torch.diag(torch.tensor([sx**2, sy**2], device=device))
         cov = R @ S @ R.T
