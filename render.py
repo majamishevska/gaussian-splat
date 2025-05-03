@@ -2,6 +2,8 @@ import torch
 import torch.nn.functional as F
 import torchvision.utils as vutils
 import os
+from torch import inf
+from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
 
@@ -11,6 +13,7 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     # get image resolution and camera matrices
     H, W = camera['height'], camera['width']
     K = camera['intrinsics']
+    print(f"intrinsics: {K}")
     T = camera['extrinsics']
 
     # prepare empty RGB and alpha canvas
@@ -31,7 +34,10 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     xyz_cam = (T @ xyz_hom.t()).t()[:, :3]   
 
     # keep only points in front of the camera
-    in_front = xyz_cam[:, 2] > 0
+    z_min = 1e-2  # or 0.01 meters
+    in_front = xyz_cam[:, 2] > z_min
+
+    # in_front = xyz_cam[:, 2] > 0
     xyz_cam = xyz_cam[in_front]
     colors = colors[in_front]
     opacities = opacities[in_front]
@@ -43,13 +49,13 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
     proj = proj[:, :2] / proj[:, 2:]
 
     # keep only points inside screen
-    in_screen = (proj[:, 0] >= 0) & (proj[:, 0] < W) & (proj[:, 1] >= 0) & (proj[:, 1] < H)
-    xyz_cam = xyz_cam[in_screen]
-    proj = proj[in_screen]
-    colors = colors[in_screen]
-    opacities = opacities[in_screen]
-    scalings = scalings[in_screen]
-    rotations = rotations[in_screen]
+    #in_screen = (proj[:, 0] >= 0) & (proj[:, 0] < W) & (proj[:, 1] >= 0) & (proj[:, 1] < H)
+    # xyz_cam = xyz_cam[in_screen]
+    # proj = proj[in_screen]
+    # colors = colors[in_screen]
+    # opacities = opacities[in_screen]
+    # scalings = scalings[in_screen]
+    # rotations = rotations[in_screen]
     #**************************************************
 
     # define 2d grid to sample each gaussian
@@ -65,35 +71,44 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
             print(f"Rendering point {i}/{proj.shape[0]}")
 
         # apply differentiable [?] scaling
-        sx, sy = F.softplus(scalings[i][:2]) + 1e-4
+        fx = K[0,0] 
+        fy = K[1,1]
+        cx = K[0,2] 
+        cy = K[1,2] 
 
-        # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
-        # sx = sy = 0.5
-        # too small, need to experiment with bigger sizes
+         # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
+        # sx, sy = torch.full((2,2),fill_value=0.5, device=device)
+        # sx = fx * sx / xyz_cam[i, 2]
+        # sy = fy * sy / xyz_cam[i, 2]
 
-        # compute rotation matrix
-        theta = rotations[i] 
-        cos_theta = torch.cos(theta)
-        sin_theta = torch.sin(theta)
-        R = torch.tensor([[cos_theta, -sin_theta],[sin_theta,  cos_theta]], device=device)
-     
-        # 2D covariance matrix
-        S = torch.diag(torch.tensor([sx**2, sy**2], device=device))
-        cov = R @ S @ R.T
-        inv_cov = torch.inverse(cov.to(dtype=torch.float32))  # must be float32
-        #inv_cov = torch.inverse(cov)
+        depth = xyz_cam[i, 2]
+        sx = fx * 0.5 / depth
+        sy = fy * 0.5 / depth
+
+        cov2D_i = project_gaussian(sx, sy)
+        cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device)
+        inv_cov = torch.inverse(cov2D_i)
+
+        if torch.any(torch.isnan(cov2D_i)) or torch.any(torch.isinf(cov2D_i)):
+            print(f"Skipping invalid gaussian {i}")
+            continue
+
+        coords_trans = coords @ inv_cov
+        dists = (coords_trans * coords).sum(dim=-1).reshape(num_samples, num_samples)
+        
+        #dists = (coords @ inv_cov @ coords.t()).diag().reshape(num_samples, num_samples)
+        gaussian = torch.exp(-0.5 * dists)
+        gaussian = gaussian / gaussian.max()
 
         # Notes:
         # instead, make a set of samples on the plane that relate to the number of xy positions needed to be sampled for gaussian
         # sigmas = sigmas.clamp(min=1e-6).view(N, 1, 1)  # prevent div by zero
 
-        # compute gaussian patch
-        dists = (coords @ inv_cov @ coords.t()).diag().reshape(num_samples, num_samples)
-        gaussian = torch.exp(-0.5 * dists)
-        gaussian = gaussian / gaussian.max()
-
         # get screen center
         cx, cy = proj[i]
+        if (cx >= inf or cy >= inf):
+            print(f"Skipping gaussian {i} due to screen center size infinity")
+            continue
         cx = int(cx.item())
         cy = int(cy.item())
 
@@ -101,6 +116,10 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
         half = num_samples // 2
         x0, y0 = max(cx - half, 0), max(cy - half, 0)
         x1, y1 = min(cx + half, W), min(cy + half, H)
+
+        if (x1 <= x0) or (y1 <= y0):
+            print(f"Skipping gaussian {i} due to patch size 0")
+            continue
 
         # compute corresponding gaussian region
         px0 = x0 - (cx - half)
@@ -119,7 +138,8 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
         # blend image and alpha
         new_image_patch = image_patch * (1 - alpha_patch) + color_patch
-        new_alpha_patch = alpha_patch_current + alpha_patch
+        new_alpha_patch = alpha_patch_current + (1 - alpha_patch_current) * alpha_patch.unsqueeze(0)
+        # new_alpha_patch = alpha_patch_current + alpha_patch
 
         # write back updated region (safe if not reused later)
         image[:, y0:y1, x0:x1] = new_image_patch
@@ -139,3 +159,13 @@ def render(camera, model, background=torch.tensor([0, 0, 0]), frame_id=0):
 
 #use 1000 larger gaussians rather than more and sharper ones 
 #need to have a gaussian covering each pixel; need coverage over image
+
+def project_gaussian(sx, sy):
+    """Creates a 2D diagonal covariance matrix from screen-space stddevs."""
+    device = sx.device if isinstance(sx, torch.Tensor) else 'cpu'
+    cov2D = torch.zeros((2, 2), device=device)
+    cov2D[0, 0] = sx ** 2
+    cov2D[1, 1] = sy ** 2
+    return cov2D
+
+

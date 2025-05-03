@@ -97,10 +97,8 @@ class GaussianModel(nn.Module):
 
         scales = torch.full((N,3), 0.01, device=device)
 
-        rots = torch.zeros((N,), device=device)
-
-        # rots = torch.zeros((N,4), device=device)
-        # rots[:,0] = 1.0
+        rots = torch.zeros((N,4), device=device)
+        rots[:,0] = 1.0
 
         opacity = torch.full((N,1), -2.2, device=device)
         #-2.2 is used because after sigmoid it gives 0.1
