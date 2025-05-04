@@ -6,6 +6,9 @@ from utils.graphics_utils import BasicPointCloud
 from utils.sh_utils import RGB2SH
 from plyfile import PlyData
 import torch.nn as nn
+import torch
+import numpy as np
+from scipy.spatial import cKDTree
 
 class GaussianModel(nn.Module):
 
@@ -100,13 +103,17 @@ class GaussianModel(nn.Module):
         color = color.unsqueeze(2)
         features_rest = torch.zeros((N,3,15), device=device)
 
-        scales = torch.full((N,3), 0.01, device=device)
+        adaptive_scales = estimate_adaptive_scales(points) 
+        adaptive_scales = adaptive_scales * 0.1  #0.5 is adjustable param
+        adaptive_scales = torch.clamp(adaptive_scales, min=0.003, max=0.05)
+        scales = adaptive_scales.repeat(1, 3)  
 
-        rots = torch.zeros((N,4), device=device)
-        rots[:,0] = 1.0
+        rots = torch.randn((N, 4), device=device, dtype=torch.float32) * 0.01  
+        rots[:,0] += 1.0 
+        rots = torch.nn.functional.normalize(rots, dim=-1)  
 
-        opacity = torch.full((N,1), -2.2, device=device)
-        #-2.2 is used because after sigmoid it gives 0.1
+        opacity = torch.full((N,1), 1.0, device=device)
+        #-3.5 is used because after sigmoid it gives 0.3
 
         self.xyz = torch.nn.Parameter(points.requires_grad_(True))
         self.colors = torch.nn.Parameter(color.requires_grad_(True))
@@ -119,34 +126,18 @@ class GaussianModel(nn.Module):
 
         return self.xyz, self.colors
 
+def estimate_adaptive_scales(points, k=8):
+    """
+    returns average distance between a point and its nearest neighbors for scaling initialization
+    """
+    points_np = points.cpu().numpy()
+    tree = cKDTree(points_np)
+    dists, _ = tree.query(points_np, k=k+1)  #(N, k+1)
 
-    def replace_tensor_to_optimizer(self):
-        self.setup_optimizer()
+    mean_dist = np.mean(dists[:, 1:], axis=1)  #(N,)
+    mean_dist = torch.tensor(mean_dist, device=points.device).unsqueeze(1)  # (N, 1)
 
-    def prune_points(self, threshold=0.01):
-        """Prune Gaussians with sigmoid (opacity) below a threshold."""
-        with torch.no_grad():
-            #computing opacity and masking
-            opacity_vals = torch.sigmoid(self.opacity).squeeze()
-            keep_mask = opacity_vals > threshold
-
-            original_count = self.opacity.shape[0]
-            remaining_count = keep_mask.sum().item()
-            print(f"Pruning: Keeping {remaining_count} / {original_count} points (threshold={threshold})")
-
-            def prune_param(param):
-                return torch.nn.Parameter(param[keep_mask], requires_grad=True)
-
-            self.xyz = prune_param(self.xyz)
-            self.colors = prune_param(self.colors)
-            self.features_rest = prune_param(self.features_rest)
-            self.scaling = prune_param(self.scaling)
-            self.rotation = prune_param(self.rotation)
-            self.opacity = prune_param(self.opacity)
-            self.max_radii2D = self.max_radii2D[keep_mask]
-
-            self.replace_tensor_to_optimizer()
-
+    return mean_dist
 
 
 ''' Helper function to load the model'''
@@ -181,3 +172,30 @@ def load_ply(self, path):
 
     print(f"Loaded {N} points from {path}")
 
+
+    # def replace_tensor_to_optimizer(self):
+    #     self.setup_optimizer()
+
+    # def prune_points(self, threshold=0.01):
+    #     """Prune Gaussians with sigmoid (opacity) below a threshold."""
+    #     with torch.no_grad():
+    #         #computing opacity and masking
+    #         opacity_vals = torch.sigmoid(self.opacity).squeeze()
+    #         keep_mask = opacity_vals > threshold
+
+    #         original_count = self.opacity.shape[0]
+    #         remaining_count = keep_mask.sum().item()
+    #         print(f"Pruning: Keeping {remaining_count} / {original_count} points (threshold={threshold})")
+
+    #         def prune_param(param):
+    #             return torch.nn.Parameter(param[keep_mask], requires_grad=True)
+
+    #         self.xyz = prune_param(self.xyz)
+    #         self.colors = prune_param(self.colors)
+    #         self.features_rest = prune_param(self.features_rest)
+    #         self.scaling = prune_param(self.scaling)
+    #         self.rotation = prune_param(self.rotation)
+    #         self.opacity = prune_param(self.opacity)
+    #         self.max_radii2D = self.max_radii2D[keep_mask]
+
+    #         self.replace_tensor_to_optimizer()

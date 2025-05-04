@@ -39,19 +39,18 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=10):
         optimizer.zero_grad()
         
         with autocast(device_type="cuda"):
+            print("Rendering")
             rendered = render(camera=camera, model=model, frame_id=i, image_id=img_count)
-            print(f"does render require grad: {rendered.requires_grad}")
-            print(f"render dtype: {rendered.dtype} gt dtype: {gt_image.dtype}")
-
-            print("Rendered image shape:", rendered.shape)
-
-            print("Calculating loss")
             loss = l1_loss(rendered, gt_image)
             print(f"Loss value: {loss.item():.8f}")
 
+        print("Backpropping")
         scaler.scale(loss).backward()
         scaler.step(optimizer)
         scaler.update()
+
+        with torch.no_grad():
+            model.scaling.mul_(0.99)
 
         # print("Backpropagating")
         # loss.backward()
@@ -92,6 +91,7 @@ def main():
 
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
     img_count = 0
+
     for image_id, image_info in image_details.items():
         image_name = image_info['name']
         ground_truth_path = os.path.join(images_folder, image_name)
@@ -129,6 +129,7 @@ def main():
         }
         
         img_count+=1
+        
         print(f"Training on image: {image_name} \n Image Number: {img_count}")
         training_step(model, gt_image=ground_truth_image, camera=camera, device=device, img_count=img_count)
         save_model(model)

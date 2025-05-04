@@ -7,9 +7,12 @@ from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
 
-def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0, 0])):
+def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
+    skipped_count = 0
     device = model.get_xyz().device
+    dtype = model.get_xyz().dtype
 
+    print(f"render dtype: {dtype}")
     # get image resolution and camera matrices
     H, W = camera['height'], camera['width']
     K = camera['intrinsics']
@@ -26,6 +29,7 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
     colors = model.get_color()
     scalings = model.get_scaling()
     rotations = model.get_rotation()
+    background.to(device=device, dtype=dtype)
     #features_rest = model.get_features_rest()  
 
     #**************************************************
@@ -62,11 +66,11 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
     coords_range = torch.linspace(-grid_std, grid_std, steps=num_samples, device=device)
     xv = coords_range.view(1, -1).expand(num_samples, num_samples)
     yv = coords_range.view(-1, 1).expand(num_samples, num_samples)
-    coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2) 
+    coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2).to(device=device, dtype=dtype)
 
     # loop through each (pre-checked) gaussian point
     for i in range(xyz_cam.shape[0]):
-        if i % 1000 == 0:
+        if i % 500 == 0:
             print(f"Rendering point {i}/{proj.shape[0]}")
 
         cx, cy = K[0,2], K[1,2] 
@@ -76,8 +80,8 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
         sy = F.softplus(scalings[i][1]) + 1e-4
 
         cov2D_i = project_gaussian(sx, sy, rotations[i])
-        cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device)
-        inv_cov = torch.inverse(cov2D_i)
+        cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device, dtype=dtype)
+        inv_cov = torch.inverse(cov2D_i).to(device=device, dtype=dtype)
 
         if torch.any(torch.isnan(cov2D_i)) or torch.any(torch.isinf(cov2D_i)):
             print(f"Skipping invalid gaussian {i}")
@@ -97,7 +101,8 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
         # get screen center
         cx, cy = proj[i]
         if (cx >= inf or cy >= inf):
-            print(f"Skipping gaussian {i} due to screen center size infinity")
+            #print(f"Skipping gaussian {i} due to screen center size infinity")
+            skipped_count+=1
             continue
         cx = int(cx.item())
         cy = int(cy.item())
@@ -108,7 +113,8 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
         x1, y1 = min(cx + half, W), min(cy + half, H)
 
         if (x1 <= x0) or (y1 <= y0):
-            print(f"Skipping gaussian {i} due to patch size 0")
+            #print(f"Skipping gaussian {i} due to patch size 0")
+            skipped_count+=1
             continue
 
         # compute corresponding gaussian region
@@ -141,6 +147,7 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([0, 0
     image = image + background.to(device).view(3, 1, 1) * (1 - alpha.clamp(0, 1))
     image = image.clamp(0, 1)
 
+    print(f"total skipped points: {skipped_count}")
     # save the output
     folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
     os.makedirs(folder, exist_ok=True)
@@ -157,15 +164,18 @@ def project_gaussian(sx, sy, quat):
     Projects a 3D Gaussian with anisotropic scaling (sx, sy) and quaternion rotation to 2D screen space.
     (assumes rotation only affects in-plane orientation!)
     """
-    # device = quat.device
-    quat = F.normalize(quat, dim=0)
+    device = quat.device
+    dtype = sx.dtype
+
+    quat = F.normalize(quat, dim=0).to(dtype=dtype, device=device)
     qw, qx, qy, qz = quat
     theta = torch.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2))
-    cos_theta = torch.cos(theta)
-    sin_theta = torch.sin(theta)
-    R = torch.stack([torch.stack([cos_theta, -sin_theta]), torch.stack([sin_theta,  cos_theta]) ], dim=0)  # shape (2, 2)
-    S = torch.diag(torch.stack([sx ** 2, sy ** 2]))
+    cos_theta = torch.cos(theta).to(dtype=dtype, device=device)
+    sin_theta = torch.sin(theta).to(dtype=dtype, device=device)
+    R = torch.stack([torch.stack([cos_theta, -sin_theta]),
+                     torch.stack([sin_theta,  cos_theta]) ], dim=0)  
+    S = torch.diag(torch.stack([sx ** 2, sy ** 2])).to(dtype=dtype, device=device)
 
     cov = R @ S @ R.T
 
-    return cov
+    return cov.to(device=device, dtype=dtype)
