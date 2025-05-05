@@ -243,7 +243,7 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=True):
     else:
         print("Pointcloud size no filter: ", len(points))
     
-    visualize_pointcloud(points, colors)
+    #visualize_pointcloud(points, colors)
     #normals = compute_normals(points)
     normals = None
     return BasicPointCloud(points, colors, normals), cameras, images
@@ -265,7 +265,7 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=True):
 
 
 # Option to apply Gaussian downsampling to reduce the size of the pointcloud
-def gaussian_downsample_points(points, colors, sigma=0.5, k=50):
+def gaussian_downsample_points(points, colors, sigma=0.5, k=30):
     """Apply Gaussian smoothing to pointcloud positions and colors so as to reduce the size of the pointcloud"""
 
     nbrs = NearestNeighbors(n_neighbors=k + 1, algorithm='auto').fit(points)

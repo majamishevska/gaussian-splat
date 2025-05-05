@@ -29,6 +29,17 @@ class GaussianModel(nn.Module):
             {'params': self.features_rest, 'lr': 1e-3},  # optional if SH used
         ])
 
+    def replace_tensor_to_optimizer(self):
+        self.optimizer = torch.optim.Adam([
+            {'params': self.xyz, 'lr': 1e-2},
+            {'params': self.colors, 'lr': 1e-2},
+            {'params': self.scaling, 'lr': 1e-3},
+            {'params': self.opacity, 'lr': 1e-3},
+            {'params': self.rotation, 'lr': 1e-3},
+            {'params': self.features_rest, 'lr': 1e-3},  # if you are using SH features
+        ])
+
+
     def setup(self):
 
         def setup_covariance(scaling, rotation, scaling_modifier):
@@ -175,29 +186,4 @@ def load_ply(self, path):
     print(f"Loaded {N} points from {path}")
 
 
-    # def replace_tensor_to_optimizer(self):
-    #     self.setup_optimizer()
 
-    # def prune_points(self, threshold=0.01):
-    #     """Prune Gaussians with sigmoid (opacity) below a threshold."""
-    #     with torch.no_grad():
-    #         #computing opacity and masking
-    #         opacity_vals = torch.sigmoid(self.opacity).squeeze()
-    #         keep_mask = opacity_vals > threshold
-
-    #         original_count = self.opacity.shape[0]
-    #         remaining_count = keep_mask.sum().item()
-    #         print(f"Pruning: Keeping {remaining_count} / {original_count} points (threshold={threshold})")
-
-    #         def prune_param(param):
-    #             return torch.nn.Parameter(param[keep_mask], requires_grad=True)
-
-    #         self.xyz = prune_param(self.xyz)
-    #         self.colors = prune_param(self.colors)
-    #         self.features_rest = prune_param(self.features_rest)
-    #         self.scaling = prune_param(self.scaling)
-    #         self.rotation = prune_param(self.rotation)
-    #         self.opacity = prune_param(self.opacity)
-    #         self.max_radii2D = self.max_radii2D[keep_mask]
-
-    #         self.replace_tensor_to_optimizer()
