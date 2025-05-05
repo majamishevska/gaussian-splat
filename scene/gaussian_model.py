@@ -106,7 +106,9 @@ class GaussianModel(nn.Module):
         adaptive_scales = estimate_adaptive_scales(points) 
         adaptive_scales = adaptive_scales * 0.1  #0.5 is adjustable param
         adaptive_scales = torch.clamp(adaptive_scales, min=0.003, max=0.05)
-        scales = adaptive_scales.repeat(1, 3)  
+        #scales = adaptive_scales.repeat(1, 3)  
+        scales = adaptive_scales * torch.rand((N, 3), device=device) * 2.0  # adds variation in [0, 2x]
+
 
         rots = torch.randn((N, 4), device=device, dtype=torch.float32) * 0.01  
         rots[:,0] += 1.0 

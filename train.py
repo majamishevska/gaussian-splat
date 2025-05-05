@@ -16,8 +16,17 @@ from PIL import Image
 from scene.colmap_loader import qvec2rotmat
 from torch.amp import autocast, GradScaler
 
-def load_ground_truth_image(path, device):
+# def load_ground_truth_image(path, device):
+#     image = Image.open(path).convert('RGB')
+#     transform = transforms.Compose([
+#         transforms.ToTensor(),
+#     ])
+#     return transform(image).to(device)
+def load_ground_truth_image(path, device, target_height=None, target_width=None):
     image = Image.open(path).convert('RGB')
+    if target_height and target_width:
+        image = image.resize((target_width, target_height), Image.LANCZOS)
+
     transform = transforms.Compose([
         transforms.ToTensor(),
     ])
@@ -45,7 +54,9 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=10):
             print(f"Loss value: {loss.item():.8f}")
 
         print("Backpropping")
-        scaler.scale(loss).backward()
+        with torch.autograd.set_detect_anomaly(True):
+            scaler.scale(loss).backward()
+        #scaler.scale(loss).backward()
         scaler.step(optimizer)
         scaler.update()
 
@@ -70,7 +81,8 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=10):
 
 def main():
     torch.autograd.set_detect_anomaly(True)  
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu"
+                          )
     ground_truth_path = "dataset/south-building/images/P1180141.JPG"
     ground_truth_image = load_ground_truth_image(ground_truth_path, device)
 
@@ -94,9 +106,17 @@ def main():
 
     for image_id, image_info in image_details.items():
         image_name = image_info['name']
+
+        camera_id = image_info['camera_id']
+        camera_info = cameras[camera_id]
+        
         ground_truth_path = os.path.join(images_folder, image_name)
 
-        ground_truth_image = load_ground_truth_image(ground_truth_path, device)
+        target_height = camera_info['height'] // 10
+        target_width = camera_info['width'] // 10
+
+        ground_truth_image = load_ground_truth_image(ground_truth_path, device, target_height, target_width)
+        #ground_truth_image = load_ground_truth_image(ground_truth_path, device)
 
         camera_id = image_info['camera_id']
         camera_info = cameras[camera_id]

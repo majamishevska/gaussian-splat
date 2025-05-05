@@ -7,6 +7,91 @@ from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
 #commented out for now, new render below
+
+def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
+    device = model.get_xyz().device
+    dtype = model.get_xyz().dtype
+    H = camera['height'] // 10
+    W = camera['width'] // 10
+    # K = camera['intrinsics']
+    K = camera['intrinsics'].clone()
+    K[0, 0] /= 10  # fx
+    K[1, 1] /= 10 # fy (if different)
+    K[0, 2] /= 10 # cx
+    K[1, 2] /= 10 # cy
+
+    T = camera['extrinsics'].to(dtype=dtype, device=device)
+
+    # Prepare pixel coordinate grid
+    yy, xx = torch.meshgrid(torch.arange(H, device=device), torch.arange(W, device=device), indexing='ij')
+    pixel_coords = torch.stack([xx, yy], dim=-1).float()  # (H, W, 2)
+
+    image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
+    alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
+
+    # Extract model parameters
+    xyz = model.get_xyz()
+    xyz_hom = torch.cat([xyz, torch.ones_like(xyz[:, :1])], dim=1)
+    xyz_cam = (T @ xyz_hom.t()).t()[:, :3]
+
+    # Only use points in front of the camera
+    in_front = xyz_cam[:, 2] > 1e-2
+    xyz_cam = xyz_cam[in_front]
+
+    # Project to image space
+    proj = (K @ xyz_cam.t()).t()  # [N, 3]
+    depth = proj[:, 2:3]
+
+    # Avoid division by tiny numbers or zero (safe even under AMP)
+    safe_depth = depth.clamp(min=1e-3)
+    proj = proj[:, :2] / safe_depth
+
+    # Now filter attributes (must be AFTER in_front mask)
+    opacities = model.get_opacity()[in_front]
+    colors = model.get_color()[in_front]
+    scalings = model.get_scaling()[in_front]
+    rotations = model.get_rotation()[in_front]
+
+    skipped_count = 0
+
+    for i in range(proj.shape[0]):
+        mu = proj[i]  # (2,)
+        sx = F.softplus(scalings[i][0]) + 1e-4
+        sy = F.softplus(scalings[i][1]) + 1e-4
+
+        try:
+            cov2D = project_gaussian(sx, sy, rotations[i]) + 1e-5 * torch.eye(2, device=device, dtype=dtype)
+            inv_cov = torch.inverse(cov2D)
+        except RuntimeError:
+            skipped_count += 1
+            continue
+
+        delta = (pixel_coords - mu.view(1, 1, 2)).to(dtype=torch.float32)
+        inv_cov = inv_cov.to(dtype=torch.float32)
+        dists = torch.einsum('hwk,kl,hwl->hw', delta, inv_cov, delta)
+
+        gaussian = torch.exp(-0.5 * dists)
+        alpha_patch = gaussian * opacities[i]
+        color_patch = colors[i].view(3, 1, 1) * alpha_patch.unsqueeze(0)
+
+        image = image * (1 - alpha_patch.unsqueeze(0)) + color_patch
+        alpha = alpha + (1 - alpha) * alpha_patch.unsqueeze(0)
+
+    # Composite with background
+    image = image + background.to(device).view(3, 1, 1) * (1 - alpha.clamp(0, 1))
+    image = image.clamp(0, 1)
+
+    print(f"total skipped points: {skipped_count}")
+
+    # Save to file
+    folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
+    os.makedirs(folder, exist_ok=True)
+    filename = os.path.join(folder, f"render_{frame_id:04d}.png")
+    vutils.save_image(image, filename)
+    print(f"saved image to {filename}")
+
+    return image
+
 # def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
 #     skipped_count = 0
 #     device = model.get_xyz().device
@@ -17,7 +102,7 @@ from utils.sh_utils import eval_sh
 #     H, W = camera['height'], camera['width']
 #     K = camera['intrinsics']
 #     print(f"intrinsics: {K}")
-#     T = camera['extrinsics']
+#     T = camera['extrinsics'].to(dtype=dtype, device=device)
 
 #     # prepare empty RGB and alpha canvas
 #     image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
@@ -34,33 +119,34 @@ from utils.sh_utils import eval_sh
 
 #     #**************************************************
 #     # transform 3d points into camera space
-#     ones = torch.ones((xyz.shape[0], 1), device=device)
+#     ones = torch.ones((xyz.shape[0], 1), device=device, dtype=dtype)
 #     xyz_hom = torch.cat([xyz, ones], dim=1) 
-#     xyz_cam = (T @ xyz_hom.t()).t()[:, :3]   
+#     #xyz_cam = (T @ xyz_hom.t()).t()[:, :3]  
+#     xyz_cam = (T @ xyz_hom.t()).t() 
 
 #     #view_dir = torch.nn.functional.normalize(-xyz_cam, dim=-1)  # [N, 3]
 
 #     # keep only points in front of the camera
 #     z_min = 1e-2 
 #     in_front = xyz_cam[:, 2] > z_min
-#     xyz_cam = xyz_cam[in_front]
+#     # xyz = xyz[in_front]
 #     colors = colors[in_front]
 #     opacities = opacities[in_front]
 #     scalings = scalings[in_front]
 #     rotations = rotations[in_front]
-
-#     # compute SH colors
-#     # colors = eval_sh(2, features_rest, view_dir)
-#     # colors = colors.clamp(0.0, 1.0)
+#     xyz_cam = xyz_cam[in_front]
 
 #     # project 3d points to 2d screen space
-#     proj = (K @ xyz_cam.t()).t()
+#     proj = (K @ xyz_cam[:, :3].t()).t()
 #     proj = proj[:, :2] / proj[:, 2:]
+
+#     # valid_proj_mask = torch.isfinite(proj).all(dim=1)
+#     # proj = proj[valid_proj_mask]
+
 #     #**************************************************
 
 #     # define 2d grid to sample each gaussian
 #     num_samples = 86
-
 #     # scale coordinate grid to cover ~3 standard deviations of each Gaussian
 #     grid_std = 3.0
 #     coords_range = torch.linspace(-grid_std, grid_std, steps=num_samples, device=device)
@@ -72,8 +158,6 @@ from utils.sh_utils import eval_sh
 #     for i in range(xyz_cam.shape[0]):
 #         if i % 500 == 0:
 #             print(f"Rendering point {i}/{proj.shape[0]}")
-
-#         cx, cy = K[0,2], K[1,2] 
         
 #         # note implemented?: size of gaussian meant to be fixed, not scaled based on depth
 #         sx = F.softplus(scalings[i][0]) + 1e-4
@@ -98,12 +182,13 @@ from utils.sh_utils import eval_sh
 
 #         # get screen center
 #         cx, cy = proj[i]
-#         offscreen = (cx < 0) | (cx >= W) | (cy < 0) | (cy >= H)
+#         offscreen = ((cx < 0) | (cx >= W) | (cy < 0) | (cy >= H))
 #         if offscreen:
 #             gaussian = torch.zeros((num_samples, num_samples), device=device)
+#             #cx, cy = K[0, 2], K[1, 2] 
 
-#         cx = int(cx.item())
-#         cy = int(cy.item())
+#         cx = torch.clamp(cx, 0, W - 1).long()
+#         cy = torch.clamp(cy, 0, H - 1).long()
 
 #         # compute image region to blend into
 #         half = num_samples // 2
@@ -127,7 +212,6 @@ from utils.sh_utils import eval_sh
 #             alpha_patch = gaussian[py0:py1, px0:px1] * opacities[i]
 #             alpha_patch = alpha_patch.clamp(0.0, 1.0)
 #             color_patch = colors[i].view(3, 1, 1) * alpha_patch
-
 
 #         # blend into canvas
 #         # extract patch (detached copy for safety)
@@ -157,96 +241,104 @@ from utils.sh_utils import eval_sh
 
 #     return image
 
-def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
-    skipped_count = 0
-    device = model.get_xyz().device
-    dtype = model.get_xyz().dtype
+# def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
+#     skipped_count = 0
+#     device = model.get_xyz().device
+#     dtype = model.get_xyz().dtype
 
-    H, W = camera['height'], camera['width']
-    K = camera['intrinsics']
-    T = camera['extrinsics']
+#     # H, W = camera['height'], camera['width']
+#     H, W = camera['height'] // 2, camera['width'] // 2
+#     K = camera['intrinsics']
+#     T = camera['extrinsics']
 
-    image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
-    alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
+#     image = torch.zeros((3, H, W), dtype=torch.float32, device=device)
+#     alpha = torch.zeros((1, H, W), dtype=torch.float32, device=device)
 
-    xyz = model.get_xyz()
-    opacities = model.get_opacity()
-    colors = model.get_color()
-    scalings = model.get_scaling()
-    rotations = model.get_rotation()
-    background = background.to(device=device, dtype=dtype)
+#     xyz = model.get_xyz()
+#     opacities = model.get_opacity()
+#     colors = model.get_color()
+#     scalings = model.get_scaling()
+#     rotations = model.get_rotation()
+#     background = background.to(device=device, dtype=dtype)
 
-    ones = torch.ones((xyz.shape[0], 1), device=device)
-    xyz_hom = torch.cat([xyz, ones], dim=1)
-    xyz_cam = (T @ xyz_hom.t()).t()[:, :3]
+#     ones = torch.ones((xyz.shape[0], 1), device=device)
+#     xyz_hom = torch.cat([xyz, ones], dim=1)
+#     xyz_cam = (T @ xyz_hom.t()).t()[:, :3]
 
-    z_min = 1e-2
-    in_front = xyz_cam[:, 2] > z_min
-    xyz_cam = xyz_cam[in_front]
-    colors = colors[in_front]
-    opacities = opacities[in_front]
-    scalings = scalings[in_front]
-    rotations = rotations[in_front]
+#     z_min = 1e-2
+#     in_front = xyz_cam[:, 2] > z_min
+#     xyz_cam = xyz_cam[in_front]
+#     colors = colors[in_front]
+#     opacities = opacities[in_front]
+#     scalings = scalings[in_front]
+#     rotations = rotations[in_front]
 
-    proj = (K @ xyz_cam.t()).t()
-    proj = proj[:, :2] / proj[:, 2:]
+#     proj = (K @ xyz_cam.t()).t()
+#     proj = proj[:, :2] / proj[:, 2:]
 
-    num_samples = 86
-    grid_std = 3.0
-    coords_range = torch.linspace(-grid_std, grid_std, steps=num_samples, device=device)
-    xv = coords_range.view(1, -1).expand(num_samples, num_samples)
-    yv = coords_range.view(-1, 1).expand(num_samples, num_samples)
-    coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2).to(device=device, dtype=dtype)
+#     num_samples = 86
+#     grid_std = 3.0
+#     coords_range = torch.linspace(-grid_std, grid_std, steps=num_samples, device=device)
+#     xv = coords_range.view(1, -1).expand(num_samples, num_samples)
+#     yv = coords_range.view(-1, 1).expand(num_samples, num_samples)
+#     coords = torch.stack([xv, yv], dim=-1).reshape(-1, 2).to(device=device, dtype=dtype)
 
-    yy, xx = torch.meshgrid(torch.arange(H, device=device), torch.arange(W, device=device), indexing='ij')
-    screen_coords = torch.stack([xx, yy], dim=0).float()  # [2, H, W]
+#     yy, xx = torch.meshgrid(torch.arange(H, device=device), torch.arange(W, device=device), indexing='ij')
+#     screen_coords = torch.stack([xx, yy], dim=0).float()  # [2, H, W]
 
-    for i in range(xyz_cam.shape[0]):
-        if i % 500 == 0:
-            print(f"Rendering point {i}/{proj.shape[0]}")
+#     for i in range(xyz_cam.shape[0]):
+#         if i % 500 == 0:
+#             print(f"Rendering point {i}/{proj.shape[0]}")
 
-        sx = F.softplus(scalings[i][0]) + 1e-4
-        sy = F.softplus(scalings[i][1]) + 1e-4
-        cov2D_i = project_gaussian(sx, sy, rotations[i])
-        cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device, dtype=dtype)
+#         sx = F.softplus(scalings[i][0]) + 1e-4
+#         sy = F.softplus(scalings[i][1]) + 1e-4
+#         cov2D_i = project_gaussian(sx, sy, rotations[i])
+#         cov2D_i = cov2D_i + 1e-5 * torch.eye(2, device=device, dtype=dtype)
 
-        if torch.any(torch.isnan(cov2D_i)) or torch.any(torch.isinf(cov2D_i)):
-            skipped_count += 1
-            continue
+#         # ---- Differentiable "continue" ----
+#         if torch.any(torch.isnan(cov2D_i)) or torch.any(torch.isinf(cov2D_i)):
+#             skipped_count += 1
+#             continue
+#         # instead of skipping invalid gaussians -> nullify them with zero weights
+#         # is_invalid = torch.any(torch.isnan(cov2D_i)) or torch.any(torch.isinf(cov2D_i))
+#         # inv_cov = torch.inverse(cov2D_i).to(device=device,dtype=dtype) if not is_invalid else torch.eye(2, device=device, dtype=dtype)
+#         # opacity_i = opacities[i] if not is_invalid else torch.tensor(0.0, device=device, dtype=dtype)
+#         # -----------------------------------
 
-        inv_cov = torch.inverse(cov2D_i).to(device=device,dtype=dtype)
+#         inv_cov = torch.inverse(cov2D_i).to(device=device,dtype=dtype)
 
-        mu = proj[i]  
-        mu = mu.view(2, 1, 1)
+#         mu = proj[i]  
+#         mu = mu.view(2, 1, 1)
 
-        # Compute offset from center
-        delta = screen_coords - mu  
-        delta = delta.permute(1, 2, 0)  
+#         # Compute offset from center
+#         delta = screen_coords - mu  
+#         delta = delta.permute(1, 2, 0)  
 
-        # Mahalanobis distance per pixel: delta^T @ inv_cov @ delta
-        dists = torch.einsum('...i,ij,...j->...', delta, inv_cov, delta).to(device=device,dtype=dtype)
-        gaussian = torch.exp(-0.5 * dists).to(device=device,dtype=dtype)
-        gaussian = gaussian / (gaussian.max() + 1e-8)  # [H, W]
+#         # Mahalanobis distance per pixel: delta^T @ inv_cov @ delta
+#         dists = torch.einsum('...i,ij,...j->...', delta, inv_cov, delta).to(device=device,dtype=dtype)
+#         gaussian = torch.exp(-0.5 * dists).to(device=device,dtype=dtype)
+#         gaussian = gaussian / (gaussian.max() + 1e-8)  # [H, W]
 
-        alpha_patch = gaussian * opacities[i]
-        color_patch = colors[i].view(3, 1, 1) * alpha_patch.unsqueeze(0)
+#         #alpha_patch = gaussian * opacity_i
+#         alpha_patch = gaussian * opacities[i]
+#         color_patch = colors[i].view(3, 1, 1) * alpha_patch.unsqueeze(0)
 
-        image = image * (1 - alpha_patch.unsqueeze(0)) + color_patch
-        alpha = alpha + (1 - alpha) * alpha_patch.unsqueeze(0)
+#         image = image * (1 - alpha_patch.unsqueeze(0)) + color_patch
+#         alpha = alpha + (1 - alpha) * alpha_patch.unsqueeze(0)
 
-    image = image + background.view(3, 1, 1) * (1 - alpha.clamp(0, 1))
-    image = image.clamp(0, 1)
+#         torch.cuda.empty_cache()
 
-    print(f"total skipped points: {skipped_count}")
-    folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
-    os.makedirs(folder, exist_ok=True)
-    filename = os.path.join(folder, f"render_{frame_id:04d}.png")
-    vutils.save_image(image, filename)
-    print(f"saved image to {filename}")
+#     image = image + background.view(3, 1, 1) * (1 - alpha.clamp(0, 1))
+#     image = image.clamp(0, 1)
 
-    return image
+#     print(f"total skipped points: {skipped_count}")
+#     folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
+#     os.makedirs(folder, exist_ok=True)
+#     filename = os.path.join(folder, f"render_{frame_id:04d}.png")
+#     vutils.save_image(image, filename)
+#     print(f"saved image to {filename}")
 
-
+#     return image
 
 
 #use 1000 larger gaussians rather than more and sharper ones 
