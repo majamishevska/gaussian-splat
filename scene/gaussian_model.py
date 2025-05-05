@@ -26,7 +26,7 @@ class GaussianModel(nn.Module):
             {'params': self.scaling, 'lr': 1e-3},
             {'params': self.opacity, 'lr': 1e-3},
             {'params': self.rotation, 'lr': 1e-3},
-            {'params': self.features_rest, 'lr': 1e-3},  # optional if SH used
+            #{'params': self.features_rest, 'lr': 1e-3},  
         ])
 
     def replace_tensor_to_optimizer(self):
@@ -36,7 +36,7 @@ class GaussianModel(nn.Module):
             {'params': self.scaling, 'lr': 1e-3},
             {'params': self.opacity, 'lr': 1e-3},
             {'params': self.rotation, 'lr': 1e-3},
-            {'params': self.features_rest, 'lr': 1e-3},  # if you are using SH features
+            #{'params': self.features_rest, 'lr': 1e-3}, 
         ])
 
 
@@ -97,8 +97,8 @@ class GaussianModel(nn.Module):
     def get_rotation(self):
         return self.rotation
     
-    def get_features_rest(self):
-        return self.features_rest
+    # def get_features_rest(self):
+    #     return self.features_rest
 
 
     ''' Creates the trainable parameters from the provided point cloud '''
@@ -112,7 +112,7 @@ class GaussianModel(nn.Module):
         N = points.shape[0]
 
         color = color.unsqueeze(2)
-        features_rest = torch.zeros((N,3,15), device=device)
+        #features_rest = torch.zeros((N,3,15), device=device)
 
         adaptive_scales = estimate_adaptive_scales(points) 
         adaptive_scales = adaptive_scales * 0.1  #0.5 is adjustable param
@@ -130,7 +130,7 @@ class GaussianModel(nn.Module):
 
         self.xyz = torch.nn.Parameter(points.requires_grad_(True))
         self.colors = torch.nn.Parameter(color.requires_grad_(True))
-        self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
+        #self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
         self.scaling = torch.nn.Parameter(scales.requires_grad_(True))
         self.rotation = torch.nn.Parameter(rots.requires_grad_(True))
         self.opacity = torch.nn.Parameter(opacity.requires_grad_(True))
@@ -172,11 +172,11 @@ def load_ply(self, path):
     opacity = torch.tensor(vertex['opacity'], dtype=torch.float32, device=device).unsqueeze(1)
 
     N = xyz.shape[0]
-    features_rest = torch.zeros((N, 3, 15), device=device)  # assuming rest of SH features are 0
+    #features_rest = torch.zeros((N, 3, 15), device=device)  # assuming rest of SH features are 0
 
     self.xyz = torch.nn.Parameter(xyz.requires_grad_(True))
     self.colors = torch.nn.Parameter(colors.requires_grad_(True))
-    self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
+    #self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
     self.scaling = torch.nn.Parameter(scales.requires_grad_(True))
     self.rotation = torch.nn.Parameter(rots.requires_grad_(True))
     self.opacity = torch.nn.Parameter(opacity.requires_grad_(True))

@@ -46,7 +46,7 @@ def save_model_torch(model, path="model.pt"):
         "scaling": model.scaling,
         "opacity": model.opacity,
         "rotation": model.rotation,
-        "features_rest": model.features_rest,
+        #"features_rest": model.features_rest,
     }, path)
     print(f"Saved state dict to {path}")
 
@@ -54,7 +54,7 @@ def save_model_torch(model, path="model.pt"):
 def load_model_torch(path="model.pt", device="cuda"):
     checkpoint = torch.load(path, map_location=device)
     model = GaussianModel(pcd=None, device=device)
-    for name in ['xyz', 'colors', 'scaling', 'opacity', 'rotation', 'features_rest']:
+    for name in ['xyz', 'colors', 'scaling', 'opacity', 'rotation']: #'features_rest'
         setattr(model, name, torch.nn.Parameter(checkpoint[name].to(device), requires_grad=True))
     model.replace_tensor_to_optimizer()
     print(f"Loaded model from {path}")
@@ -85,7 +85,7 @@ def load_model_ply(filename='model.ply', device="cuda"):
     opacity = torch.tensor(data[:, 13:14], dtype=torch.float32, device=device)
 
     N = xyz.shape[0]
-    features_rest = torch.zeros((N, 3, 15), device=device)  # dummy if you need SH features
+    #features_rest = torch.zeros((N, 3, 15), device=device)  # dummy if you need SH features
 
     model = GaussianModel(pcd=None, device=device)
     model.xyz = torch.nn.Parameter(xyz.requires_grad_(True))
@@ -93,7 +93,7 @@ def load_model_ply(filename='model.ply', device="cuda"):
     model.scaling = torch.nn.Parameter(scales.requires_grad_(True))
     model.rotation = torch.nn.Parameter(rotation.requires_grad_(True))
     model.opacity = torch.nn.Parameter(opacity.requires_grad_(True))
-    model.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
+    #model.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
 
     model.replace_tensor_to_optimizer()
 
