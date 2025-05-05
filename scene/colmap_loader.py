@@ -1,6 +1,7 @@
 import os
 import struct
 import numpy as np
+import open3d as o3d
 from utils.graphics_utils import BasicPointCloud
 from sklearn.neighbors import NearestNeighbors
 
@@ -242,6 +243,7 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=True):
     else:
         print("Pointcloud size no filter: ", len(points))
     
+    visualize_pointcloud(points, colors)
     #normals = compute_normals(points)
     normals = None
     return BasicPointCloud(points, colors, normals), cameras, images
@@ -313,3 +315,26 @@ def gaussian_downsample_points(points, colors, sigma=0.5, k=50):
 
 #add points to colmap to get evenly distributed grid
 #GOOD IDEA to downsample 
+
+def visualize_pointcloud(points, colors=None):
+    """
+    Visualizes a point cloud using Open3D.
+    
+    Args:
+        points (np.ndarray): Nx3 array of XYZ coordinates.
+        colors (np.ndarray): (Optional) Nx3 array of RGB values in [0, 1].
+    """
+    if points.shape[1] != 3:
+        raise ValueError("Points should be of shape (N, 3)")
+
+    pcd = o3d.geometry.PointCloud()
+    pcd.points = o3d.utility.Vector3dVector(points)
+
+    if colors is not None:
+        if colors.shape[1] != 3:
+            raise ValueError("Colors should be of shape (N, 3)")
+        # Ensure colors are in [0, 1]
+        colors = np.clip(colors, 0, 1)
+        pcd.colors = o3d.utility.Vector3dVector(colors)
+
+    o3d.visualization.draw_geometries([pcd])
