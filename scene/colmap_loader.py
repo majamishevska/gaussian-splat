@@ -239,8 +239,8 @@ def load_pointcloud_from_colmap(dataset_path, apply_gaussian=True):
         points, colors = gaussian_downsample_points(points, colors)
 
         print("Pointcloud size post filter: ", len(points))
-
-    print("Pointcloud size no filter: ", len(points))
+    else:
+        print("Pointcloud size no filter: ", len(points))
     
     #normals = compute_normals(points)
     normals = None

@@ -1,6 +1,6 @@
 import os
 import sys
-
+from torch.cuda.amp import autocast, GradScaler
 import numpy as np
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -14,7 +14,7 @@ from render import render
 from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
-from torch.amp import autocast, GradScaler
+
 
 # def load_ground_truth_image(path, device):
 #     image = Image.open(path).convert('RGB')
@@ -83,11 +83,16 @@ def main():
     torch.autograd.set_detect_anomaly(True)  
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu"
                           )
-    ground_truth_path = "dataset/south-building/images/P1180141.JPG"
+    # ground_truth_path = "dataset/south-building/images/P1180141.JPG"
+    #For daphne's colab-ing
+    ground_truth_path = "/content/drive/MyDrive/Splat/dataset/south-building/images/P1180141.JPG"
     ground_truth_image = load_ground_truth_image(ground_truth_path, device)
 
-    dataset_path = "dataset/south-building/sparse"
-    images_folder = "dataset/south-building/images"
+    # dataset_path = "dataset/south-building/sparse"
+    # images_folder = "dataset/south-building/images"
+    dataset_path = "/content/drive/MyDrive/Splat/dataset/south-building/sparse"
+    images_folder = "/content/drive/MyDrive/Splat/dataset/south-building/images"
+    
 
     #Dummy point cloud 
     N = 50
@@ -95,7 +100,9 @@ def main():
     colors = torch.rand((N, 3), device=device)
     rot = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * N, device=device)
     opa = torch.full((N, 1), -2.2, device=device)
-    dataset_path = "dataset/south-building/sparse"
+    # dataset_path = "dataset/south-building/sparse"
+    dataset_path = "/content/drive/MyDrive/Splat/dataset/south-building/sparse"
+    
     camera = None
 
     pointcloud, cameras, image_details = load_pointcloud_from_colmap(dataset_path, apply_gaussian=True)
