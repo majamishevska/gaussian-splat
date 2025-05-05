@@ -6,7 +6,6 @@ from torch import inf
 from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
-#commented out for now, new render below
 
 def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
     device = model.get_xyz().device
@@ -42,9 +41,8 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0,
     proj = (K @ xyz_cam.t()).t()  # [N, 3]
     depth = proj[:, 2:3]
 
-    # Avoid division by tiny numbers or zero (safe even under AMP)
-    safe_depth = depth.clamp(min=1e-3)
-    proj = proj[:, :2] / safe_depth
+    # Avoid division by tiny numbers or zero, but introduces very small distortions in projection (alternative is softplus)
+    proj = proj[:, :2] / (depth + 1e-3)
 
     # Now filter attributes (must be AFTER in_front mask)
     opacities = model.get_opacity()[in_front]
