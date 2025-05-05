@@ -41,8 +41,9 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0,
     proj = (K @ xyz_cam.t()).t()  # [N, 3]
     depth = proj[:, 2:3]
 
-    # Avoid division by tiny numbers or zero, but introduces very small distortions in projection (alternative is softplus)
-    proj = proj[:, :2] / (depth + 1e-3)
+    # Avoid division by tiny numbers or zero, clamp depth in differentiable way using softplus
+    safe_depth = F.softplus(depth - 1e-3) + 1e-3
+    proj = proj[:, :2] / safe_depth
 
     # Now filter attributes (must be AFTER in_front mask)
     opacities = model.get_opacity()[in_front]
