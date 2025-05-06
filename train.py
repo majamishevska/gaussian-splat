@@ -61,8 +61,6 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=1, itera
             ssim_val = ssim(rendered, gt_image)
             loss = (1.0 - lambda_dssim) * l1 + lambda_dssim * (1.0 - ssim_val)
             print(f"Loss value: {loss.item():.8f}")
-            if loss_log is not None:
-                loss_log.append(loss.item())
 
 
         print("Backpropping")
@@ -79,6 +77,8 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=1, itera
                 print(f"Gradient norm for {name}: {grad_norm:.6f}")
             else:
                 print(f"No gradient for {name}")
+        if loss_log is not None:
+            loss_log.append(loss.item())
 
 def main():
     torch.autograd.set_detect_anomaly(True)  
