@@ -11,11 +11,6 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 class GaussianModel(nn.Module):
-
-#create_from_pcd then load_ply then replace_tensor_to_optimizer then 
-#prune_optimizer, prune_points, car_tensors to optimizer, densification_postfix,
-#densify_and_clone, densify_and_split, densify_and_prune, add_densification_stats
-    
     '''Sets up covariance, optimizer, initializes the required properties with init 
     ''' 
 
@@ -42,6 +37,7 @@ class GaussianModel(nn.Module):
 
     def setup(self):
 
+        #uses the build_scaling_rotation from utils and some other calculations to initialize a covariance matrix
         def setup_covariance(scaling, rotation, scaling_modifier):
             cov = build_scaling_rotation(scaling_modifier * scaling, rotation) #s@r which gives oriented ellipse in space
             print(f"scaled oriented rotation matrix shape: {cov.shape}")
@@ -49,6 +45,7 @@ class GaussianModel(nn.Module):
             sym = strip_symmetric(cov) #throws away 3 elements to make a 6 element covariance matrix
             return sym
 
+        #the various activation functions for each parameter
         self.covariance_activation = setup_covariance
         self.scaling_activation = torch.exp
         self.scaling_inverse_activation = torch.log
@@ -70,6 +67,8 @@ class GaussianModel(nn.Module):
             spatial_lr_scale = 1.0 / scene_extent
 
             self.create_from_pcd(pcd, cam_info=None, spatial_lr_scale=spatial_lr_scale)
+
+        #from earlier, when we had not set up pointcloud loading
         else:
             self.xyz = torch.nn.Parameter(points.to(device), requires_grad=True)
             self.colors = torch.nn.Parameter(colors.to(device), requires_grad=True)
@@ -118,7 +117,7 @@ class GaussianModel(nn.Module):
         adaptive_scales = adaptive_scales * 0.1  #0.5 is adjustable param
         adaptive_scales = torch.clamp(adaptive_scales, min=0.003, max=0.05)
         #scales = adaptive_scales.repeat(1, 3)  
-        scales = adaptive_scales * torch.rand((N, 3), device=device) * 2.0  # adds variation in [0, 2x]
+        scales = adaptive_scales * torch.rand((N, 3), device=device) * 2.0  # adds some variation to scale
 
 
         rots = torch.randn((N, 4), device=device, dtype=torch.float32) * 0.01  
@@ -151,39 +150,4 @@ def estimate_adaptive_scales(points, k=8):
     mean_dist = torch.tensor(mean_dist, device=points.device).unsqueeze(1)  # (N, 1)
 
     return mean_dist
-
-
-''' Helper function to load the model'''
-def load_ply(self, path):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    plydata = PlyData.read(path)
-    vertex = plydata['vertex'].data
-
-    xyz = torch.tensor(np.stack([vertex['x'], vertex['y'], vertex['z']], axis=-1), dtype=torch.float32, device=device)
-    
-    colors = torch.tensor(np.stack([vertex['f_dc_0'], vertex['f_dc_1'], vertex['f_dc_2']], axis=-1), dtype=torch.float32, device=device)
-    colors = colors.unsqueeze(2) 
-
-    scales = torch.tensor(np.stack([vertex['scale_0'], vertex['scale_1'], vertex['scale_2']], axis=-1), dtype=torch.float32, device=device)
-
-    rots = torch.tensor(np.stack([vertex['rot_0'], vertex['rot_1'], vertex['rot_2'], vertex['rot_3']], axis=-1), dtype=torch.float32, device=device)
-
-    opacity = torch.tensor(vertex['opacity'], dtype=torch.float32, device=device).unsqueeze(1)
-
-    N = xyz.shape[0]
-    #features_rest = torch.zeros((N, 3, 15), device=device)  # assuming rest of SH features are 0
-
-    self.xyz = torch.nn.Parameter(xyz.requires_grad_(True))
-    self.colors = torch.nn.Parameter(colors.requires_grad_(True))
-    #self.features_rest = torch.nn.Parameter(features_rest.requires_grad_(True))
-    self.scaling = torch.nn.Parameter(scales.requires_grad_(True))
-    self.rotation = torch.nn.Parameter(rots.requires_grad_(True))
-    self.opacity = torch.nn.Parameter(opacity.requires_grad_(True))
-
-    self.max_radii2D = torch.zeros((N,), device=device)
-
-    print(f"Loaded {N} points from {path}")
-
-
 

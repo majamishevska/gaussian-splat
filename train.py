@@ -16,8 +16,9 @@ from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
 
+#IF RUNNING ON OSCAR, CALL auto_git_push.sh script so it pushes changes every 30 minutes
 
-ITERATIONS = 20 #iterations over all images
+ITERATIONS = 20 #number of iterations over all images
 GROUND_TRUTH_PATH = "dataset/south-building/images/P1180141.JPG"
 DATASET_PATH = "dataset/south-building/sparse"
 IMAGES_FOLDER = "dataset/south-building/images"
@@ -40,61 +41,50 @@ def load_ground_truth_image(path, device, target_height=None, target_width=None)
 
 scaler = GradScaler()
 # changed num_steps=10 -> 2
-def training_step(model, gt_image, camera, device, img_count, num_steps=1):
+def training_step(model, gt_image, camera, device, img_count, num_steps=1, iteration=0, loss_log=None):
+    #get ground truth image against which we will calc render loss
     gt_image = gt_image.to(device)
-    print("Current device:", next(model.parameters()).device)
+    print("Current device:", next(model.parameters()).device) #check that we using cuda
 
-    optimizer = model.optimizer
+    optimizer = model.optimizer #we define diff optimizer learning rates for diff model params
     for i in range(num_steps):
-        
-        # if i % 5 == 0:
-        #     model.prune_points(threshold=0.01)
 
         print(f"Step number: {i}")
         optimizer.zero_grad()
         
+        #makes sure that we're using mixed precision for backprop
         with autocast(device_type="cuda"):
             print("Rendering")
-            rendered = render(camera=camera, model=model, frame_id=i, image_id=img_count)
-            lambda_dssim = 0.8   
+            rendered = render(camera=camera, model=model, image_id=img_count, iteration=iteration)
+            lambda_dssim = 0.2   
             l1 = l1_loss(rendered, gt_image)
             ssim_val = ssim(rendered, gt_image)
             loss = (1.0 - lambda_dssim) * l1 + lambda_dssim * (1.0 - ssim_val)
-
-            loss = l1_loss(rendered, gt_image)
             print(f"Loss value: {loss.item():.8f}")
+            if loss_log is not None:
+                loss_log.append(loss.item())
+
 
         print("Backpropping")
+        #runs backprop on the operations under 'autocast' against the loss
         with torch.autograd.set_detect_anomaly(True):
             scaler.scale(loss).backward()
-        #scaler.scale(loss).backward()
+        #optimizing based on gradients
         scaler.step(optimizer)
         scaler.update()
 
-        with torch.no_grad():
-            model.scaling.mul_(0.99)
-
-        # print("Backpropagating")
-        # loss.backward()
-
-        # print("Optimizer stepping")
-        # optimizer.step()
-
-        #Print gradient stats
         for name, param in model.named_parameters():
             if param.grad is not None:
                 grad_norm = param.grad.norm().item()
                 print(f"Gradient norm for {name}: {grad_norm:.6f}")
             else:
                 print(f"No gradient for {name}")
-        #Print loss stats
-        print(f"Step {i} — Loss: {loss.item():.8f}")
 
 def main():
     torch.autograd.set_detect_anomaly(True)  
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu"
                           )
-
+    loss_log = []
     ground_truth_image = load_ground_truth_image(GROUND_TRUTH_PATH, device)
 
     #Dummy point cloud 
@@ -105,12 +95,14 @@ def main():
     opa = torch.full((N, 1), -2.2, device=device)
     
     camera = None
-
+    #loads pointcloud and camera/image deets from colmap functions
     pointcloud, cameras, image_details = load_pointcloud_from_colmap(DATASET_PATH, apply_gaussian=True)
     print(f"cameras: {cameras}")
 
+    #initializes our model with the pointcloud (remaining arguments are not necessesary)
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
     
+
     for i in range(ITERATIONS):
         img_count = 0
         for image_id, image_info in image_details.items():
@@ -125,7 +117,6 @@ def main():
             target_width = camera_info['width'] // 10
 
             ground_truth_image = load_ground_truth_image(ground_truth_path, device, target_height, target_width)
-            #ground_truth_image = load_ground_truth_image(ground_truth_path, device)
 
             camera_id = image_info['camera_id']
             camera_info = cameras[camera_id]
@@ -160,7 +151,8 @@ def main():
             img_count+=1
             
             print(f"Training on image: {image_name} \n Image Number: {img_count}")
-            training_step(model, gt_image=ground_truth_image, camera=camera, device=device, img_count=img_count)
+            training_step(model, gt_image=ground_truth_image, camera=camera, device=device, img_count=img_count,
+                          iteration=i, loss_log = loss_log)
             
             if(img_count%20==0):
                 print(f"Saving model at image number {img_count}")
@@ -169,6 +161,10 @@ def main():
         print(f"Saving model after training on all 128 images for {i} times")
         save_model_torch(model)
         save_model_ply(model)
+        np.savetxt('loss_log.txt', np.array(loss_log))
+        print("Saved loss log to loss_log.txt")
+        
+
 
 if __name__ == "__main__":
     main()

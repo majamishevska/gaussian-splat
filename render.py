@@ -6,18 +6,19 @@ from torch import inf
 from utils.general_utils import build_scaling_rotation
 from utils.sh_utils import eval_sh
 
+DOWNSCALE = 10
 
-def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
+def render(camera, model, image_id=None, background=torch.tensor([1.0, 1.0, 1.0]), iteration=0):
     device = model.get_xyz().device
     dtype = model.get_xyz().dtype
-    H = camera['height'] // 10
-    W = camera['width'] // 10
+    H = camera['height'] // DOWNSCALE
+    W = camera['width'] // DOWNSCALE
     # K = camera['intrinsics']
     K = camera['intrinsics'].clone()
-    K[0, 0] /= 10  # fx
-    K[1, 1] /= 10 # fy (if different)
-    K[0, 2] /= 10 # cx
-    K[1, 2] /= 10 # cy
+    K[0, 0] /= DOWNSCALE  # fx
+    K[1, 1] /= DOWNSCALE # fy (if different)
+    K[0, 2] /= DOWNSCALE # cx
+    K[1, 2] /= DOWNSCALE # cy
 
     T = camera['extrinsics'].to(dtype=dtype, device=device)
 
@@ -85,11 +86,36 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0,
     # Save to file
     folder = f"renders/image_{image_id:04d}" if image_id is not None else "renders"
     os.makedirs(folder, exist_ok=True)
-    filename = os.path.join(folder, f"render_{frame_id:04d}.png")
+    filename = os.path.join(folder, f"render_{iteration:04d}.png")
     vutils.save_image(image, filename)
     print(f"saved image to {filename}")
 
     return image
+
+
+#use 1000 larger gaussians rather than more and sharper ones 
+#need to have a gaussian covering each pixel; need coverage over image
+def project_gaussian(sx, sy, quat):
+    """
+    Projects a 3D Gaussian with anisotropic scaling (sx, sy) and quaternion rotation to 2D screen space.
+    (assumes rotation only affects in-plane orientation!)
+    """
+    device = quat.device
+    dtype = sx.dtype
+
+    quat = F.normalize(quat, dim=0).to(dtype=dtype, device=device)
+    qw, qx, qy, qz = quat
+    theta = torch.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2))
+    cos_theta = torch.cos(theta).to(dtype=dtype, device=device)
+    sin_theta = torch.sin(theta).to(dtype=dtype, device=device)
+    R = torch.stack([torch.stack([cos_theta, -sin_theta]),
+                     torch.stack([sin_theta,  cos_theta]) ], dim=0)  
+    S = torch.diag(torch.stack([sx ** 2, sy ** 2])).to(dtype=dtype, device=device)
+
+    cov = R @ S @ R.T
+
+    return cov.to(device=device, dtype=dtype)
+
 
 # def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0, 1.0, 1.0])):
 #     skipped_count = 0
@@ -340,25 +366,4 @@ def render(camera, model, frame_id, image_id=None, background=torch.tensor([1.0,
 #     return image
 
 
-#use 1000 larger gaussians rather than more and sharper ones 
-#need to have a gaussian covering each pixel; need coverage over image
-def project_gaussian(sx, sy, quat):
-    """
-    Projects a 3D Gaussian with anisotropic scaling (sx, sy) and quaternion rotation to 2D screen space.
-    (assumes rotation only affects in-plane orientation!)
-    """
-    device = quat.device
-    dtype = sx.dtype
 
-    quat = F.normalize(quat, dim=0).to(dtype=dtype, device=device)
-    qw, qx, qy, qz = quat
-    theta = torch.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2))
-    cos_theta = torch.cos(theta).to(dtype=dtype, device=device)
-    sin_theta = torch.sin(theta).to(dtype=dtype, device=device)
-    R = torch.stack([torch.stack([cos_theta, -sin_theta]),
-                     torch.stack([sin_theta,  cos_theta]) ], dim=0)  
-    S = torch.diag(torch.stack([sx ** 2, sy ** 2])).to(dtype=dtype, device=device)
-
-    cov = R @ S @ R.T
-
-    return cov.to(device=device, dtype=dtype)
