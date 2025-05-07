@@ -56,10 +56,12 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=1, itera
         with autocast(device_type="cuda"):
             print("Rendering")
             rendered = render(camera=camera, model=model, image_id=img_count, iteration=iteration)
-            lambda_dssim = 0.2   
-            l1 = l1_loss(rendered, gt_image)
-            ssim_val = ssim(rendered, gt_image)
-            loss = (1.0 - lambda_dssim) * l1 + lambda_dssim * (1.0 - ssim_val)
+            #rendered = rendered.clamp(0.0, 1.0)
+            lambda_dssim = 0.2
+            loss = l1_loss(rendered, gt_image)   
+            # l1 = l1_loss(rendered, gt_image)
+            # ssim_val = ssim(rendered, gt_image)
+            # loss = (1.0 - lambda_dssim) * l1 + lambda_dssim * (1.0 - ssim_val)
             print(f"Loss value: {loss.item():.8f}")
 
 
