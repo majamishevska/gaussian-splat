@@ -17,7 +17,7 @@ class GaussianModel(nn.Module):
     def setup_optimizer(self):
         self.optimizer = torch.optim.Adam([
             {'params': self.xyz, 'lr': 1e-2},
-            {'params': self.colors, 'lr': 1e-2},
+            {'params': self.colors, 'lr': 1e-3},
             {'params': self.scaling, 'lr': 1e-3},
             {'params': self.opacity, 'lr': 1e-3},
             {'params': self.rotation, 'lr': 1e-3},
@@ -27,7 +27,7 @@ class GaussianModel(nn.Module):
     def replace_tensor_to_optimizer(self):
         self.optimizer = torch.optim.Adam([
             {'params': self.xyz, 'lr': 1e-2},
-            {'params': self.colors, 'lr': 1e-2},
+            {'params': self.colors, 'lr': 1e-3},
             {'params': self.scaling, 'lr': 1e-3},
             {'params': self.opacity, 'lr': 1e-3},
             {'params': self.rotation, 'lr': 1e-3},
