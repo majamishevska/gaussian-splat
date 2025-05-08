@@ -1,4 +1,5 @@
 import os
+import random
 import sys
 from torch.amp import autocast, GradScaler
 import numpy as np
@@ -15,6 +16,7 @@ from render import render
 from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
+from model_storage import load_model_torch, load_model_ply
 
 #IF RUNNING ON OSCAR, CALL auto_git_push.sh script so it pushes changes every 30 minutes
 
@@ -103,10 +105,15 @@ def main():
 
     #initializes our model with the pointcloud (remaining arguments are not necessesary)
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
+    model = load_model_torch()
     
 
     for i in range(ITERATIONS):
+
         img_count = 0
+        image_items = list(image_details.items())
+        random.shuffle(image_items)
+
         for image_id, image_info in image_details.items():
             image_name = image_info['name']
 

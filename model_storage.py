@@ -1,7 +1,10 @@
 import open3d as o3d
 import torch
 import numpy as np
+from scene.colmap_loader import load_pointcloud_from_colmap
 from scene.gaussian_model import GaussianModel
+
+DATASET_PATH = "dataset/south-building/sparse"
 
 def save_model_ply(model, filename="model.ply"):
     xyz = model.get_xyz().detach().cpu().numpy()
@@ -53,7 +56,8 @@ def save_model_torch(model, path="model.pt"):
 
 def load_model_torch(path="model.pt", device="cuda"):
     checkpoint = torch.load(path, map_location=device)
-    model = GaussianModel(pcd=None, device=device)
+    pointcloud, cameras, image_details = load_pointcloud_from_colmap(DATASET_PATH, apply_gaussian=True)
+    model = GaussianModel(pcd=pointcloud, device=device)
     for name in ['xyz', 'colors', 'scaling', 'opacity', 'rotation']: #'features_rest'
         setattr(model, name, torch.nn.Parameter(checkpoint[name].to(device), requires_grad=True))
     model.replace_tensor_to_optimizer()
@@ -86,8 +90,8 @@ def load_model_ply(filename='model.ply', device="cuda"):
 
     N = xyz.shape[0]
     #features_rest = torch.zeros((N, 3, 15), device=device)  # dummy if you need SH features
-
-    model = GaussianModel(pcd=None, device=device)
+    pointcloud, cameras, image_details = load_pointcloud_from_colmap(DATASET_PATH, apply_gaussian=True)
+    model = GaussianModel(pcd=pointcloud, device=device)
     model.xyz = torch.nn.Parameter(xyz.requires_grad_(True))
     model.colors = torch.nn.Parameter(colors.requires_grad_(True))
     model.scaling = torch.nn.Parameter(scales.requires_grad_(True))
