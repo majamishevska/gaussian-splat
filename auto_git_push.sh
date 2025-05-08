@@ -1,6 +1,6 @@
 #!/bin/bash
 
-REPO_PATH="/path/to/your/repo"  #change based on oscar path
+REPO_PATH="/users/asaraf8/final-gaussian/cv-gaussian-splat"  #change based on oscar path
 cd "$REPO_PATH"
 
 while true; do
