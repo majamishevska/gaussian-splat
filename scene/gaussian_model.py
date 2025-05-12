@@ -48,13 +48,13 @@ class GaussianModel(nn.Module):
         # self.setup()
         
         if pcd is not None:
-            points_np = np.asarray(pcd.points)
-            min_bound = points_np.min(axis=0)
-            max_bound = points_np.max(axis=0)
-            scene_extent = np.linalg.norm(max_bound - min_bound)
-            spatial_lr_scale = 1.0 / scene_extent #calculates the scale based on a normalized bounding extent of the scene
+            # points_np = np.asarray(pcd.points)
+            # min_bound = points_np.min(axis=0)
+            # max_bound = points_np.max(axis=0)
+            # scene_extent = np.linalg.norm(max_bound - min_bound)
+            # spatial_lr_scale = 1.0 / scene_extent #calculates the scale based on a normalized bounding extent of the scene
 
-            self.create_from_pcd(pcd, cam_info=None, spatial_lr_scale=spatial_lr_scale)
+            self.create_from_pcd(pcd)
 
         #from earlier, when we had not set up pointcloud loading
         else:
@@ -96,19 +96,19 @@ class GaussianModel(nn.Module):
 
         points = torch.tensor(np.asarray(pcd.points)).float().to(device)
         color = torch.tensor(np.asarray(pcd.colors)).float().to(device)
-        #fused_color = RGB2SH(fused_color)
 
         N = points.shape[0] #the number of points
 
-        color = color.unsqueeze(2)
+        color = color.unsqueeze(2) #in case we want spherical harmonics, this is the format we need it in
         #features_rest = torch.zeros((N,3,15), device=device)
 
         adaptive_scales = estimate_adaptive_scales(points) 
-        adaptive_scales = adaptive_scales * 0.1  #0.5 is adjustable param, changed to 0.1
+        adaptive_scales = adaptive_scales * 0.1  #changed to 0.1 from 0.5
         #adaptive scales lowered because of strange square like gaussians
         adaptive_scales = torch.clamp(adaptive_scales, min=0.003, max=0.05)
         #scales = adaptive_scales.repeat(1, 3)  
-        scales = adaptive_scales * torch.rand((N, 3), device=device) * 2.0  # adds some variation to scale for better traiing
+        scales = adaptive_scales * torch.rand((N, 3), device=device) * 2.0  
+        # adds some variation to scale for better traiing
 
 
         rots = torch.randn((N, 4), device=device, dtype=torch.float32) * 0.01  
@@ -132,12 +132,12 @@ def estimate_adaptive_scales(points, k=8):
     """
     returns average distance between a point and its nearest neighbors for scaling initialization
     """
-    points_np = points.cpu().numpy()
-    tree = cKDTree(points_np)
-    dists, _ = tree.query(points_np, k=k+1)  
+    points_np = points.cpu().numpy() #need to use numpy for the ckdtree
+    tree = cKDTree(points_np) #creates the tree
+    dists, _ = tree.query(points_np, k=k+1)  #gets the distances
 
-    mean_dist = np.mean(dists[:, 1:], axis=1)  
-    mean_dist = torch.tensor(mean_dist, device=points.device).unsqueeze(1) 
+    mean_dist = np.mean(dists[:, 1:], axis=1)  #gets the mean of the distances and excludes self
+    mean_dist = torch.tensor(mean_dist, device=points.device).unsqueeze(1) #converts back into a tensor, attaches to cuda and adds dimension
 
     return mean_dist
 

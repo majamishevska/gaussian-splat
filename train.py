@@ -10,13 +10,13 @@ from utils.loss_utils import l1_loss, ssim
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import torch
-from model_storage import save_model_ply, save_model_torch
+from model_storage import  save_model_torch
 from scene.colmap_loader import load_pointcloud_from_colmap
 from render import render
 from torchvision import transforms
 from PIL import Image
 from scene.colmap_loader import qvec2rotmat
-from model_storage import load_model_torch, load_model_ply
+from model_storage import load_model_torch
 
 
 ITERATIONS = 20 #number of iterations over all images
@@ -120,9 +120,10 @@ def main():
 
     #initializes our model with the pointcloud (remaining arguments are not necessesary)
     model = GaussianModel(pointcloud, points, colors, rot, opa, device)
+
+    #used to load a pre-existing model
     model = load_model_torch()
     
-
     for i in range(ITERATIONS):
 
         img_count = 0
