@@ -17,4 +17,4 @@ Main Paper:
       url          = {https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/}
 }
 
-All files in utils taken from the above paper.
+All files in utils taken from the above paper. The utils that we utilized were BasicPointCloud and l1 loss. 
