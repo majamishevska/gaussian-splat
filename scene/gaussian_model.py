@@ -1,15 +1,12 @@
 import torch
 import numpy as np
-from utils.general_utils import build_scaling_rotation, strip_symmetric
-from utils.general_utils import inverse_sigmoid, get_expon_lr_func, build_rotation
 from utils.graphics_utils import BasicPointCloud
-from utils.sh_utils import RGB2SH
-from plyfile import PlyData
 import torch.nn as nn
 import torch
 import numpy as np
 from scipy.spatial import cKDTree
 
+#all commented out code referring to features_rest is for spherical harmonics that were not added
 class GaussianModel(nn.Module):
     '''Sets up covariance, optimizer, initializes the required properties with init 
     ''' 
@@ -26,21 +23,6 @@ class GaussianModel(nn.Module):
             #{'params': self.features_rest, 'lr': 1e-3},  
         ])
 
-    # def setup(self):
-
-    #     #uses the build_scaling_rotation from utils and some other 
-    #     #calculations to initialize a covariance matrix
-        
-    #     def setup_covariance(scaling, rotation, scaling_modifier):
-    #         cov = build_scaling_rotation(scaling_modifier * scaling, rotation) #s@r which gives oriented ellipse in space
-    #         print(f"scaled oriented rotation matrix shape: {cov.shape}")
-    #         cov = cov @ cov.transpose(1, 2) #ensures symmetry and non-negativity
-    #         sym = strip_symmetric(cov) #throws away 3 elements to make a 6 element covariance matrix
-    #         return sym
-
-    #     #the various activation functions for each parameter
-    #     self.covariance_activation = setup_covariance
-
     ''' Uses the point cloud to initialize trainable parameters. If unavailable, intializes from other params'''
     def __init__(self, pcd: BasicPointCloud, points=None, colors=None, rot=None, opa=None, device=None):
         super().__init__()
@@ -48,12 +30,6 @@ class GaussianModel(nn.Module):
         # self.setup()
         
         if pcd is not None:
-            # points_np = np.asarray(pcd.points)
-            # min_bound = points_np.min(axis=0)
-            # max_bound = points_np.max(axis=0)
-            # scene_extent = np.linalg.norm(max_bound - min_bound)
-            # spatial_lr_scale = 1.0 / scene_extent #calculates the scale based on a normalized bounding extent of the scene
-
             self.create_from_pcd(pcd)
 
         #from earlier, when we had not set up pointcloud loading
@@ -65,9 +41,6 @@ class GaussianModel(nn.Module):
             self.scaling = torch.nn.Parameter(torch.zeros(points.shape[0], 3, device=device), requires_grad=True)
 
         self.setup_optimizer()
-
-    # def get_covariance(self, scaling_modifier=1.0):
-    #     return self.covariance_activation(self.get_scaling(), scaling_modifier, self.rot)
 
     '''below are functions that return each parameter (after activation for scaling and opacity) '''
 

@@ -185,7 +185,6 @@ def main():
 
         print(f"Saving model after training on all 128 images for {i} times")
         save_model_torch(model)
-        #save_model_ply(model)
         np.savetxt('loss_log.txt', np.array(loss_log))
         print("Saved loss log to loss_log.txt")
         
