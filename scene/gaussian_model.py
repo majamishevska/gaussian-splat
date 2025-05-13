@@ -105,9 +105,9 @@ def estimate_adaptive_scales(points, k=8):
     """
     returns average distance between a point and its nearest neighbors for scaling initialization
     """
-    points_np = points.cpu().numpy() #need to use numpy for the ckdtree
+    points_np = points.cpu().numpy() #need to use numpy from the cpu for the ckdtree
     tree = cKDTree(points_np) #creates the tree
-    dists, _ = tree.query(points_np, k=k+1)  #gets the distances
+    dists, _ = tree.query(points_np, k=k+1)  #gets the distances for k points (+1 to account for self)
 
     mean_dist = np.mean(dists[:, 1:], axis=1)  #gets the mean of the distances and excludes self
     mean_dist = torch.tensor(mean_dist, device=points.device).unsqueeze(1) #converts back into a tensor, attaches to cuda and adds dimension
