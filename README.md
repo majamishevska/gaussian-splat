@@ -1,5 +1,7 @@
 Gaussian Splatting Final Project
 
+To run the code (ie. start training), cd into the cv-gaussian-splat directory and run
+python train.py 
 
 Citations: 
 

@@ -18,7 +18,7 @@ from PIL import Image
 from scene.colmap_loader import qvec2rotmat
 from model_storage import load_model_torch
 
-
+DOWNSCALE = 10 #MUST BE SAME AS THAT IN RENDER
 ITERATIONS = 20 #number of iterations over all images
 GROUND_TRUTH_PATH = "dataset/south-building/images/P1180141.JPG"
 DATASET_PATH = "dataset/south-building/sparse"
@@ -29,7 +29,7 @@ IMAGES_FOLDER = "dataset/south-building/images"
 #DATASET_PATH = "/content/drive/MyDrive/Splat/dataset/south-building/sparse"
 #IMAGES_FOLDER = "/content/drive/MyDrive/Splat/dataset/south-building/images"
 
- #loads the ground truth image as a torch tensor
+''' Loads the ground truth image as a torch tensor '''
 def load_ground_truth_image(path, device, target_height=None, target_width=None):
     image = Image.open(path).convert('RGB')
     if target_height and target_width:
@@ -66,7 +66,7 @@ def training_step(model, gt_image, camera, device, img_count, num_steps=1, itera
             rendered = render(camera=camera, model=model, image_id=img_count, iteration=iteration)
             
             #rendered = rendered.clamp(0.0, 1.0)
-            lambda_dssim = 0.2
+            # lambda_dssim = 0.2
             
             loss = l1_loss(rendered, gt_image)   
             # l1 = l1_loss(rendered, gt_image)
@@ -130,23 +130,26 @@ def main():
         image_items = list(image_details.items())
         random.shuffle(image_items)
 
-        for image_id, image_info in image_details.items():
+        for _, image_info in image_details.items():
+            #first, we extract camera/intrinsics/extrinsics info and image name
+
             image_name = image_info['name']
 
             camera_id = image_info['camera_id']
             camera_info = cameras[camera_id]
             
-            ground_truth_path = os.path.join(IMAGES_FOLDER, image_name)
+            ground_truth_path = os.path.join(IMAGES_FOLDER, image_name) 
 
-            target_height = camera_info['height'] // 10
-            target_width = camera_info['width'] // 10
+            target_height = camera_info['height'] // DOWNSCALE
+            target_width = camera_info['width'] // DOWNSCALE #downscale as required
 
+            #for each image, get its corresponding gt
             ground_truth_image = load_ground_truth_image(ground_truth_path, device, target_height, target_width)
 
             camera_id = image_info['camera_id']
             camera_info = cameras[camera_id]
 
-            # intrinsics
+            # loading camera intrinsics 
             fx, cx, cy, _ = camera_info['params']
             intrinsics = torch.tensor([
                 [fx, 0, cx],
@@ -154,9 +157,13 @@ def main():
                 [0, 0, 1]
             ], dtype=torch.float32, device=device)
 
-            # extrinsics
+            #loading the extrinsics
             qvec = image_info['qvec']
             tvec = image_info['tvec']
+
+            #qvec2rotmat defined in colmap_loader
+            #the values for R and T are used to construct the covariance matrix
+
             R = torch.tensor(qvec2rotmat(qvec), dtype=torch.float32, device=device)
             T = torch.tensor(tvec, dtype=torch.float32, device=device)
             extrinsics = torch.eye(4, dtype=torch.float32, device=device)
@@ -166,6 +173,8 @@ def main():
             height = camera_info['height']
             width = camera_info['width']
 
+            #we save a hashmap of camera for clean code since there are many params that 
+            #we access in render
             camera = {
                 'intrinsics': intrinsics,
                 'extrinsics': extrinsics,
@@ -175,16 +184,19 @@ def main():
             
             img_count+=1
             
+            #calls each training step
             print(f"Training on image: {image_name} \n Image Number: {img_count}")
             training_step(model, gt_image=ground_truth_image, camera=camera, device=device, img_count=img_count,
                           iteration=i, loss_log = loss_log)
             
+                #we save the torch model after every 20 images, as well as every full dataset iteration
             if(img_count%20==0):
                 print(f"Saving model at image number {img_count}")
                 save_model_torch(model)
 
         print(f"Saving model after training on all 128 images for {i} times")
         save_model_torch(model)
+        #save the loss to log it later
         np.savetxt('loss_log.txt', np.array(loss_log))
         print("Saved loss log to loss_log.txt")
         
