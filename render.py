@@ -115,6 +115,7 @@ def project_gaussian(sx, sy, quat):
                      torch.stack([sin_theta,  cos_theta]) ], dim=0)  
     S = torch.diag(torch.stack([sx ** 2, sy ** 2])).to(dtype=dtype, device=device)
 
+    # Covariance matrix 
     cov = R @ S @ R.T
 
     return cov.to(device=device, dtype=dtype)
