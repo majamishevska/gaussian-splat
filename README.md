@@ -19,4 +19,29 @@ Main Paper:
       url          = {https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/}
 }
 
-All files in utils taken from the above paper. The utils that we utilized were BasicPointCloud and l1 loss. 
+All files in utils were taken directly from the above repo. The utils that we utilized were BasicPointCloud and l1 loss. 
+
+
+@article{kerbl2023gaussian,
+  title     = {3D Gaussian Splatting for Real-Time Radiance Field Rendering},
+  author    = {Kerbl, Bernhard and Kopanas, Georgios and Leimk{\"u}hler, Thomas and Drettakis, George},
+  journal   = {arXiv preprint arXiv:2308.04079},
+  year      = {2023},
+  url       = {https://arxiv.org/abs/2308.04079}
+}
+
+@inproceedings{schonberger2016structure,
+  title     = {Structure-from-Motion Revisited},
+  author    = {Sch{\"o}nberger, Johannes L. and Frahm, Jan-Michael},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {4104--4113},
+  year      = {2016},
+  doi       = {10.1109/CVPR.2016.445}
+}
+
+@misc{kerbl2023repo,
+  author    = {Kerbl, Bernhard and Kopanas, Georgios and Leimk{\"u}hler, Thomas and Drettakis, George},
+  title     = {3D Gaussian Splatting GitHub Repository},
+  year      = {2023},
+  howpublis
+}
