@@ -3,7 +3,7 @@ Gaussian Splatting Final Project
 To run the code (ie. start training), cd into the cv-gaussian-splat directory and run
 python train.py 
 
-Citations: 
+Citations (other citations in ): 
 
 
 Main Paper:
@@ -30,6 +30,7 @@ All files in utils were taken directly from the above repo. The utils that we ut
   url       = {https://arxiv.org/abs/2308.04079}
 }
 
+Info on COLMAP:
 @inproceedings{schonberger2016structure,
   title     = {Structure-from-Motion Revisited},
   author    = {Sch{\"o}nberger, Johannes L. and Frahm, Jan-Michael},
@@ -39,9 +40,11 @@ All files in utils were taken directly from the above repo. The utils that we ut
   doi       = {10.1109/CVPR.2016.445}
 }
 
-@misc{kerbl2023repo,
-  author    = {Kerbl, Bernhard and Kopanas, Georgios and Leimk{\"u}hler, Thomas and Drettakis, George},
-  title     = {3D Gaussian Splatting GitHub Repository},
-  year      = {2023},
-  howpublis
+COLMAP Dataset: 
+@misc{colmapdatasets,
+  author = {Johannes L. Schönberger},
+  title = {COLMAP Datasets},
+  year = {2016},
+  howpublished = {\url{https://demuc.de/colmap/datasets/}},
+  note = {Accessed: 2025-05-14}
 }
