@@ -3,10 +3,9 @@ Gaussian Splatting Final Project
 To run the code (ie. start training), cd into the cv-gaussian-splat directory and run
 python train.py 
 
-Citations (other citations in ): 
+The results are stored under cv-gaussian-splat/render
 
-
-Main Paper:
+Citations (additional relevant citations in final report paper): 
 
 @Article{kerbl3Dgaussians,
       author       = {Kerbl, Bernhard and Kopanas, Georgios and Leimk{\"u}hler, Thomas and Drettakis, George},
